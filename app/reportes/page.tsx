@@ -4,13 +4,27 @@ import { useEffect, useState } from "react";
 import { getReportesAction, type Reporte } from "@/components/actions/reportes.actions";
 import ModalCorteDiario from "@/components/ui/forms/ModalCorteDiario";
 
+type CorteDiario = {
+  id: string | number;
+  fecha_corte: string;
+  total_kilos: number | string | null;
+  total_movimientos: number | string | null;
+  detalle_pesajes: Array<{ nombre: string | null; peso: number | string | null }> | null;
+};
+
 export default function ReportesPage() {
   const [reportes, setReportes] = useState<Reporte[]>([]);
-  const [totals, setTotals] = useState({ tarimas: 0, peso: 0, movimientos: 0 });
+  const [totals, setTotals] = useState({
+    tarimas: 0,
+    peso: 0,
+    movimientos: 0,
+    lotesContados: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [filtroActivo, setFiltroActivo] = useState<"todos" | "7dias" | "mes">("todos");
-  const [cortes, setCortes] = useState<any[]>([]);
+  const [cortes, setCortes] = useState<CorteDiario[]>([]);
   const [loadingCortes, setLoadingCortes] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   // 1. Estado para controlar la visibilidad del modal de cierre
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -21,6 +35,7 @@ export default function ReportesPage() {
     async function loadReportes() {
       try {
         setLoading(true);
+        setLoadError("");
         const data = await getReportesAction(filtroActivo);
         if (mounted) {
           setReportes(data.reportes);
@@ -28,6 +43,9 @@ export default function ReportesPage() {
         }
       } catch (err) {
         console.error("Error al sincronizar reportes:", err);
+        if (mounted) {
+          setLoadError(err instanceof Error ? err.message : "No se pudieron cargar los reportes.");
+        }
       } finally {
         if (mounted) setLoading(false);
       }
@@ -38,19 +56,30 @@ export default function ReportesPage() {
         setLoadingCortes(true);
         const res = await fetch("/api/cortes");
         const json = await res.json();
-        if (json.ok) {
-          setCortes(json.data || []);
+        if (!res.ok || !json.ok) {
+          throw new Error(json.message || "No se pudieron cargar los cortes diarios.");
         }
+        if (mounted) setCortes((json.data ?? []) as CorteDiario[]);
       } catch (err) {
         console.error("Error al cargar cortes:", err);
-        setCortes([]);
+        if (mounted) {
+          setLoadError((current) =>
+            [current, err instanceof Error ? err.message : "No se pudieron cargar los cortes diarios."]
+              .filter(Boolean)
+              .join(" ")
+          );
+        }
       } finally {
-        setLoadingCortes(false);
+        if (mounted) setLoadingCortes(false);
       }
     }
 
-    loadReportes();
-    loadCortes();
+    async function loadData() {
+      await loadReportes();
+      await loadCortes();
+    }
+
+    void loadData();
     return () => {
       mounted = false;
     };
@@ -66,6 +95,11 @@ export default function ReportesPage() {
   return (
     <main className="min-h-screen bg-transparent">
       <div className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
+        {loadError ? (
+          <p role="alert" className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            {loadError}
+          </p>
+        ) : null}
         
         {/* Encabezado Principal */}
         <section className="mb-6 rounded-2xl border border-emerald-100 bg-gradient-to-br from-white to-emerald-50/60 p-5 shadow-sm sm:p-6">
@@ -255,7 +289,7 @@ export default function ReportesPage() {
         isOpen={isModalOpen}
         onClose={handleCorteExitoso}
         datosSugeridos={{
-          lotesContados: (totals as any).lotesContados || 0, // 👈 Ahora viene directo, limpio y sin filtros raros
+          lotesContados: totals.lotesContados,
           kilosMuestreados: totals.peso,
           tarimasCreadas: totals.tarimas,
           movimientosRegistrados: totals.movimientos,

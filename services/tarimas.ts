@@ -13,51 +13,13 @@ export type Tarima = {
 
 export type NewTarima = Omit<Tarima, "id">;
 
-const fallbackTarimas: Tarima[] = [
-  {
-    id: "TAR-001",
-    createdAt: "2026-06-20",
-    weight: 1200,
-    status: "Abierta",
-    description: "Cajas de tornillos",
-    product: "Tornillos",
-    quantity: 25,
-    barcode: "TAR-001",
-  },
-  {
-    id: "TAR-002",
-    createdAt: "2026-06-21",
-    weight: 850,
-    status: "Cerrada",
-    description: "Pallet de madera",
-    product: "Madera",
-    quantity: 12,
-    barcode: "TAR-002",
-  },
-  {
-    id: "TAR-003",
-    createdAt: "2026-06-22",
-    weight: 1020,
-    status: "Abierta",
-    description: "Bolsas de cemento",
-    product: "Cemento",
-    quantity: 18,
-    barcode: "TAR-003",
-  },
-];
-
 export async function fetchTarimas(): Promise<Tarima[]> {
-  try {
-    const { data, error } = await supabase.from("tarimas").select("*");
-    if (error) {
-      console.warn("Supabase fetchTarimas failed:", error.message);
-      return fallbackTarimas;
-    }
-    return (data ?? []) as Tarima[];
-  } catch (error) {
-    console.warn("Supabase fetchTarimas error:", error);
-    return fallbackTarimas;
+  const { data, error } = await supabase.from("tarimas").select("*");
+  if (error) {
+    console.error("Supabase fetchTarimas failed:", error.message);
+    throw new Error(`No se pudieron cargar las tarimas: ${error.message}`);
   }
+  return (data ?? []) as Tarima[];
 }
 
 export async function createTarima(item: NewTarima): Promise<Tarima> {

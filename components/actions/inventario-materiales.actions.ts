@@ -318,7 +318,7 @@ export async function removeInventoryPushSubscriptionAction(endpoint: string): P
 
 export async function getInventoryAreasDataAction(
   requests: Array<{ area: string; page: number }>
-): Promise<Array<InventoryData & { area: string }>> {
+): Promise<Array<InventoryData & { area: string; error?: string }>> {
   await requireActor();
   if (
     !Array.isArray(requests) ||
@@ -336,30 +336,36 @@ export async function getInventoryAreasDataAction(
   }
 
   const supabase = createServerSupabaseClient();
-  return Promise.all(
-    requests.map(async ({ area, page }) => {
-      const normalizedArea = area.trim();
-      const { data, error, count } = await supabase
-        .from("materiales_area")
-        .select("id, nombre, area, unidad, stock_actual, stock_minimo, activo, created_at", { count: "exact" })
-        .eq("activo", true)
-        .eq("area", normalizedArea)
-        .order("nombre", { ascending: true })
-        .order("id", { ascending: true })
-        .range((page - 1) * INVENTORY_PAGE_SIZE, page * INVENTORY_PAGE_SIZE - 1);
+  const results: Array<InventoryData & { area: string; error?: string }> = [];
+  for (const { area, page } of requests) {
+    const normalizedArea = area.trim();
+    const { data, error, count } = await supabase
+      .from("materiales_area")
+      .select("id, nombre, area, unidad, stock_actual, stock_minimo, activo, created_at", { count: "exact" })
+      .eq("activo", true)
+      .eq("area", normalizedArea)
+      .order("nombre", { ascending: true })
+      .order("id", { ascending: true })
+      .range((page - 1) * INVENTORY_PAGE_SIZE, page * INVENTORY_PAGE_SIZE - 1);
 
-      if (error) {
-        console.error(`Error cargando materiales del área ${normalizedArea}:`, error.message);
-        throw new Error(explainDatabaseError(error.message));
-      }
-
-      return {
+    if (error) {
+      console.error(`Error cargando materiales del área ${normalizedArea}:`, error.message);
+      results.push({
         area: normalizedArea,
-        materiales: (data ?? []) as unknown as MaterialArea[],
-        totalMateriales: count ?? 0,
-      };
-    })
-  );
+        materiales: [],
+        totalMateriales: 0,
+        error: explainDatabaseError(error.message),
+      });
+      continue;
+    }
+
+    results.push({
+      area: normalizedArea,
+      materiales: (data ?? []) as unknown as MaterialArea[],
+      totalMateriales: count ?? 0,
+    });
+  }
+  return results;
 }
 
 export async function getInventoryMovementsAction(): Promise<MovimientoMaterial[]> {
@@ -401,20 +407,18 @@ export async function getMaterialRequisitionsAction(): Promise<RequisicionMateri
   const supabase = createServerSupabaseClient();
   const requisitionFields =
     "id, departamento_solicitante, fecha_solicitud, fecha_estimada, motivo, solicitado_por, estado, created_at, completada_at, detalles:requisicion_materiales_detalles(id, descripcion, cantidad, unidad)";
-  const [pendingResult, historyResult] = await Promise.all([
-    supabase
-      .from("requisiciones_materiales")
-      .select(requisitionFields)
-      .eq("estado", "pendiente")
-      .order("fecha_estimada", { ascending: true })
-      .limit(200),
-    supabase
-      .from("requisiciones_materiales")
-      .select(requisitionFields)
-      .neq("estado", "pendiente")
-      .order("created_at", { ascending: false })
-      .limit(50),
-  ]);
+  const pendingResult = await supabase
+    .from("requisiciones_materiales")
+    .select(requisitionFields)
+    .eq("estado", "pendiente")
+    .order("fecha_estimada", { ascending: true })
+    .limit(200);
+  const historyResult = await supabase
+    .from("requisiciones_materiales")
+    .select(requisitionFields)
+    .neq("estado", "pendiente")
+    .order("created_at", { ascending: false })
+    .limit(50);
 
   const errorMessage = pendingResult.error?.message ?? historyResult.error?.message;
   if (errorMessage) {

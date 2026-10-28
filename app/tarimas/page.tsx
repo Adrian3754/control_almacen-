@@ -3,7 +3,7 @@
 import JsBarcode from "jsbarcode";
 import { useEffect, useMemo, useState, useRef } from "react";
 import { getTarimasAction, createTarimaAction, type Tarima, type NewTarimaData } from "@/components/actions/tarima.actions";
-import { getLotesAction, registrarDescargaParcialAction, type Lote } from "@/components/actions/lotes.actions";
+import { getLotesAction, type Lote } from "@/components/actions/lotes.actions";
 
 export default function TarimasPage() {
   const [tarimas, setTarimas] = useState<Tarima[]>([]);
@@ -42,30 +42,35 @@ export default function TarimasPage() {
   // Carga y mapeo inicial de los datos directo a los estados de React
   async function loadData() {
     setLoading(true);
+    setErrorAlert("");
     try {
-      const [tarimasData, lotesData] = await Promise.all([
-        getTarimasAction(),
-        getLotesAction()
-      ]);
-      
+      const tarimasData = await getTarimasAction();
       setTarimas(tarimasData);
+    } catch (err) {
+      console.error("Error al cargar tarimas:", err);
+      setErrorAlert(err instanceof Error ? err.message : "No se pudieron cargar las tarimas.");
+    }
 
-      // CORRECCIÓN: Filtro con minúsculas corregido y mapeado a la propiedad '.kilos'
+    try {
+      const lotesData = await getLotesAction();
       const activos = lotesData.filter(l => {
         const estadoLimpio = l.estado?.trim().toLowerCase();
-        // Evaluamos de forma segura los estados válidos
         const estadoValido = estadoLimpio === "descargando" || estadoLimpio === "en descarga";
         const tieneKilos = Number(l.kilos) > 0;
 
         return estadoValido && tieneKilos;
       });
       
-      setLotes(activos);  
+      setLotes(activos);
     } catch (err) {
-      console.error("Error al sincronizar datos iniciales:", err);
-    } finally {
-      setLoading(false);
+      console.error("Error al cargar lotes disponibles:", err);
+      setErrorAlert((current) =>
+        [current, err instanceof Error ? err.message : "No se pudieron cargar los lotes disponibles."]
+          .filter(Boolean)
+          .join(" ")
+      );
     }
+    setLoading(false);
   }
 
   useEffect(() => {
@@ -139,8 +144,10 @@ export default function TarimasPage() {
 
       setLotes(nuevosActivos);
 
-    } catch (err: any) {
-      setErrorAlert(err.message || "Ocurrió un error inesperado al resguardar la información.");
+    } catch (err: unknown) {
+      setErrorAlert(
+        err instanceof Error ? err.message : "Ocurrió un error inesperado al resguardar la información."
+      );
     }
   }
 

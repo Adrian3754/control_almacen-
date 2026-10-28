@@ -36,7 +36,7 @@ export async function getReportesAction(filtro: "todos" | "7dias" | "mes"): Prom
     let queryMovimientos = supabase.from("movimientos_lotes").select("id, created_at, kilos, tipo_movimiento, descripcion");
 
     // ---- C. CONSULTAR LOTES ACTIVOS ----
-    let queryLotes = supabase.from("lotes").select("id, estado");
+    const queryLotes = supabase.from("lotes").select("id, estado");
 
     // Aplicar filtros de fecha según la selección del usuario
     const hoy = new Date();
@@ -50,11 +50,14 @@ export async function getReportesAction(filtro: "todos" | "7dias" | "mes"): Prom
       queryMovimientos = queryMovimientos.gte("created_at", inicioMes);
     }
 
-    const [resTarimas, resMovimientos, resLotes] = await Promise.all([
-      queryTarimas.order("created_at", { ascending: false }),
-      queryMovimientos.order("created_at", { ascending: false }),
-      queryLotes
-    ]);
+    const resTarimas = await queryTarimas.order("created_at", { ascending: false });
+    if (resTarimas.error) throw resTarimas.error;
+
+    const resMovimientos = await queryMovimientos.order("created_at", { ascending: false });
+    if (resMovimientos.error) throw resMovimientos.error;
+
+    const resLotes = await queryLotes;
+    if (resLotes.error) throw resLotes.error;
 
     // Calcular KPIs de Totales con datos nativos de la BD
     const totalTarimas = resTarimas.data?.length || 0;
@@ -105,10 +108,7 @@ export async function getReportesAction(filtro: "todos" | "7dias" | "mes"): Prom
 
   } catch (error) {
     console.error("❌ Error consolidando reportes:", error);
-    return {
-      reportes: [],
-      totals: { tarimas: 0, peso: 0, movimientos: 0, lotesContados: 0 }
-    };
+    throw new Error("No se pudieron cargar los reportes. Revisa tu conexión e inténtalo de nuevo.");
   }
 }
 

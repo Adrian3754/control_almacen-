@@ -17,36 +17,47 @@ export type Tarima = {
 
 export type NewTarimaData = Omit<Tarima, "id" | "barcode" | "createdAt">;
 
+type TarimaRow = {
+  id: string | number;
+  created_at: string;
+  weight: number | string | null;
+  status: Tarima["status"];
+  description: string | null;
+  product: string | null;
+  quantity: number | string | null;
+  barcode: string;
+  lote_id: string | number | null;
+};
+
 /**
  * 1. Obtener todas las tarimas con su orden correspondiente
  */
 export async function getTarimasAction(): Promise<Tarima[]> {
-  try {
-    const supabase = createServerSupabaseClient();
-    console.log("🔍 [TARIMAS] Solicitando historial completo de tarimas...");
+  const supabase = createServerSupabaseClient();
+  console.log("🔍 [TARIMAS] Solicitando historial completo de tarimas...");
 
-    const { data, error } = await supabase
-      .from("tarimas")
-      .select("*")
-      .order("created_at", { ascending: false });
+  const { data, error } = await supabase
+    .from("tarimas")
+    .select("*")
+    .order("created_at", { ascending: false });
 
-    if (error) throw error;
-
-    return (data || []).map((item: any) => ({
-      id: String(item.id),
-      createdAt: item.created_at,
-      weight: Number(item.weight),
-      status: item.status,
-      description: item.description,
-      product: item.product,
-      quantity: Number(item.quantity),
-      barcode: item.barcode,
-      lote_id: item.lote_id || "Sin Lote",
-    }));
-  } catch (error) {
+  if (error) {
     console.error("❌ Error en getTarimasAction:", error);
-    return [];
+    throw new Error("No se pudieron cargar las tarimas.");
   }
+
+  const rows = (data ?? []) as TarimaRow[];
+  return rows.map((item) => ({
+    id: String(item.id),
+    createdAt: item.created_at,
+    weight: Number(item.weight),
+    status: item.status,
+    description: item.description ?? "",
+    product: item.product ?? "Yaca",
+    quantity: Number(item.quantity),
+    barcode: item.barcode,
+    lote_id: item.lote_id == null ? "Sin Lote" : String(item.lote_id),
+  }));
 }
 
 /**

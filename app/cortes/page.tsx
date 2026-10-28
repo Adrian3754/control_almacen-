@@ -73,21 +73,32 @@ export default function CortesPage() {
 
   useEffect(() => {
     let mounted = true;
-    Promise.all([getRegistrosCorteAction(), getProveedoresFrutaAction()])
-      .then(([cortes, listaProveedores]) => {
-        if (mounted) {
-          setRegistros(cortes);
-          setProveedores(listaProveedores);
-        }
-      })
-      .catch((loadError: unknown) => {
-        if (mounted) {
-          setError(loadError instanceof Error ? loadError.message : "No se pudieron cargar los cortes.");
-        }
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
+
+    async function loadInitialData() {
+      const errors: string[] = [];
+      try {
+        const cortes = await getRegistrosCorteAction();
+        if (mounted) setRegistros(cortes);
+      } catch (loadError: unknown) {
+        console.error("No se pudieron cargar los cortes:", loadError);
+        errors.push(loadError instanceof Error ? loadError.message : "No se pudieron cargar los cortes.");
+      }
+
+      try {
+        const listaProveedores = await getProveedoresFrutaAction();
+        if (mounted) setProveedores(listaProveedores);
+      } catch (loadError: unknown) {
+        console.error("No se pudieron cargar los proveedores:", loadError);
+        errors.push(loadError instanceof Error ? loadError.message : "No se pudieron cargar los proveedores.");
+      }
+
+      if (mounted) {
+        setError(errors.join(" "));
+        setLoading(false);
+      }
+    }
+
+    void loadInitialData();
 
     return () => {
       mounted = false;

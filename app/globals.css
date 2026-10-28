@@ -17,3 +17,146 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+.sorteo-print-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: letter portrait;
+    margin: 8mm;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .sorteo-screen {
+    display: none !important;
+  }
+
+  .sorteo-print-root,
+  .sorteo-print-root * {
+    visibility: visible !important;
+  }
+
+  .sorteo-print-root {
+    position: fixed;
+    inset: 0;
+    display: block !important;
+    width: 100%;
+    height: 100%;
+    color: #111;
+    background: white;
+    font-family: Arial, Helvetica, sans-serif;
+  }
+
+  .sorteo-ticket {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-height: 245mm;
+    border: 1.2pt solid #555;
+    background: white;
+  }
+
+  .sorteo-ticket-header {
+    display: grid;
+    grid-template-columns: 32% 68%;
+    min-height: 27mm;
+    border-bottom: 1.2pt solid #555;
+  }
+
+  .sorteo-ticket-brand {
+    display: flex;
+    align-items: center;
+    padding: 5mm;
+    color: #385b4a;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 18pt;
+    font-style: italic;
+  }
+
+  .sorteo-ticket-company {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2mm;
+    padding: 3mm;
+    text-align: center;
+    font-size: 8pt;
+  }
+
+  .sorteo-ticket-company strong {
+    font-size: 8.5pt;
+  }
+
+  .sorteo-ticket-body {
+    display: grid;
+    flex: 1;
+    grid-template-columns: 29% 71%;
+    min-height: 0;
+  }
+
+  .sorteo-ticket-kind {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-right: 1.2pt solid #555;
+    font-size: 12pt;
+    font-weight: 700;
+    letter-spacing: 2pt;
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+  }
+
+  .sorteo-ticket-fields {
+    display: grid;
+    grid-template-rows: 1fr 1fr 1.25fr 1.25fr;
+    min-height: 0;
+  }
+
+  .sorteo-ticket-field {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-bottom: 1.2pt solid #555;
+    padding: 8mm 5mm;
+  }
+
+  .sorteo-ticket-field:last-child {
+    border-bottom: 0;
+  }
+
+  .sorteo-ticket-field h2 {
+    position: absolute;
+    top: 8mm;
+    left: 0;
+    width: 100%;
+    margin: 0;
+    text-align: center;
+    font-size: 9pt;
+    font-weight: 700;
+  }
+
+  .sorteo-ticket-field p {
+    width: 100%;
+    margin: 8mm 0 0;
+    color: #52658f;
+    font-family: "Segoe Print", "Bradley Hand", cursive;
+    font-size: 25pt;
+    font-weight: 400;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+
+  .sorteo-ticket-lot p,
+  .sorteo-ticket-weight p {
+    text-align: left;
+    padding-left: 4mm;
+  }
+}

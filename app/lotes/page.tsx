@@ -5,13 +5,13 @@ import { getLotesAction, createLoteAction, type Lote, type NewLote } from "@/com
 import { getTarimasAction, type Tarima } from "@/components/actions/tarima.actions";
 import MovimientosModal from "@/components/modals/MovimientosModal";
 
-type Estado = "Descargado" | "Descargando" | "En ruta";
 const initialProduct = "Yaca";
 
 export default function LotesPage() {
   const [lotes, setLotes] = useState<Lote[]>([]);
   const [tarimas, setTarimas] = useState<Tarima[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   
   // Control de Modales
   const [modalOpen, setModalOpen] = useState(false);
@@ -24,22 +24,38 @@ export default function LotesPage() {
 
   // Carga inicial de datos desde Supabase / Servidor
   useEffect(() => {
+    let active = true;
+
     async function loadData() {
+      setLoading(true);
+      setLoadError("");
+      const errors: string[] = [];
+
       try {
-        setLoading(true);
-        const [lotesData, tarimasData] = await Promise.all([
-          getLotesAction(),
-          getTarimasAction()
-        ]);
-        setLotes(lotesData);
-        setTarimas(tarimasData);
+        const lotesData = await getLotesAction();
+        if (active) setLotes(lotesData);
       } catch (error) {
-        console.error("❌ Error cargando datos:", error);
-      } finally {
+        console.error("❌ Error cargando lotes:", error);
+        errors.push("No se pudieron cargar los lotes.");
+      }
+
+      try {
+        const tarimasData = await getTarimasAction();
+        if (active) setTarimas(tarimasData);
+      } catch (error) {
+        console.error("❌ Error cargando tarimas:", error);
+        errors.push("No se pudieron cargar las tarimas.");
+      }
+
+      if (active) {
+        setLoadError(errors.join(" "));
         setLoading(false);
       }
     }
-    loadData();
+    void loadData();
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Sumatoria global de los kilos que quedan en inventario
@@ -76,6 +92,11 @@ export default function LotesPage() {
   return (
     <main className="min-h-screen bg-transparent">
       <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
+        {loadError ? (
+          <p role="alert" className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            {loadError}
+          </p>
+        ) : null}
         
         {/* Sección del Panel de Control Superior (Header) */}
         <section className="mb-6 rounded-3xl border border-emerald-100 bg-gradient-to-br from-white to-emerald-50/60 p-5 shadow-sm sm:mb-8 sm:p-6">

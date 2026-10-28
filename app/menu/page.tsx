@@ -8,6 +8,7 @@ const modules = [
   { href: "/cortes", label: "Cortes", description: "Registro de placas, productores, peso y lote", icon: "🌿" },
   { href: "/mermas", label: "Gráfica de mermas", description: "Consulta la merma calculada al 5% por recepción", icon: "📊" },
   { href: "/tarimas", label: "Tarimas", description: "Administra tarimas", icon: "📦" },
+  { href: "/cuarto-frio", label: "Cuarto frío", description: "Controla las javas y salidas por antigüedad", icon: "❄️" },
   { href: "/calidad/muestreo", label: "Calidad", description: "Registro de muestreos", icon: "✅" },
   { href: "/sorteo", label: "Sorteo", description: "Consulta el módulo de sorteo", icon: "🎯" },
   { href: "/cuentas", label: "Cuentas", description: "Consulta cuentas", icon: "🧾" },

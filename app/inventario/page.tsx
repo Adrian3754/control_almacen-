@@ -865,136 +865,124 @@ export default function InventarioPage() {
 
   useEffect(() => {
     if (!sessionReady || !session) return;
-    const shouldLoadInventory = !isConsumptionOnly && (!canManage || adminModule === "existencias");
-    if (!shouldLoadInventory) return;
-
     let active = true;
-    getInventoryAreasDataAction(inventoryAreas.map((area) => ({
-      area: area.name,
-      page: areaPages[area.name] ?? 1,
-    })))
-      .then((results) => {
-        if (!active) return;
-        setAreaData(Object.fromEntries(results.map((result) => [result.area, {
-          materiales: result.materiales,
-          totalMateriales: result.totalMateriales,
-        }])));
-        setLoadError("");
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          setLoadError(error instanceof Error ? error.message : "No se pudo cargar el inventario.");
+
+    async function loadInventoryData() {
+      const shouldLoadInventory = !isConsumptionOnly && (!canManage || adminModule === "existencias");
+      if (shouldLoadInventory) {
+        try {
+          const results = await getInventoryAreasDataAction(inventoryAreas.map((area) => ({
+            area: area.name,
+            page: areaPages[area.name] ?? 1,
+          })));
+          if (active) {
+            const successfulResults = results.filter((result) => !result.error);
+            setAreaData((current) => ({
+              ...current,
+              ...Object.fromEntries(successfulResults.map((result) => [result.area, {
+                materiales: result.materiales,
+                totalMateriales: result.totalMateriales,
+              }])),
+            }));
+            setLoadError(results
+              .filter((result) => result.error)
+              .map((result) => `${result.area}: ${result.error}`)
+              .join(" "));
+          }
+        } catch (error: unknown) {
+          if (active) {
+            setLoadError(error instanceof Error ? error.message : "No se pudo cargar el inventario.");
+          }
+        } finally {
+          if (active) {
+            setLoading(false);
+            setMaterialsLoading(false);
+          }
         }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-          setMaterialsLoading(false);
+      }
+
+      if (!active) return;
+
+      if (!isConsumptionOnly && (!canManage || adminModule === "movimientos")) {
+        try {
+          const records = await getInventoryMovementsAction();
+          if (active) {
+            setMovements(records);
+            setMovementsError("");
+          }
+        } catch (error: unknown) {
+          if (active) {
+            setMovementsError(error instanceof Error ? error.message : "No se pudieron cargar los movimientos.");
+          }
+        } finally {
+          if (active) setMovementsLoading(false);
         }
-      });
+      }
+
+      if (!active) return;
+
+      if (!isConsumptionOnly && (!canManage || adminModule === "alertas")) {
+        try {
+          const records = await getInventoryAlertsAction();
+          if (active) {
+            setAlerts(records);
+            setAlertsError("");
+          }
+        } catch (error: unknown) {
+          if (active) {
+            setAlertsError(error instanceof Error ? error.message : "No se pudieron cargar las alertas.");
+          }
+        } finally {
+          if (active) setAlertsLoading(false);
+        }
+      }
+
+      if (!active) return;
+
+      if (canManage && adminModule === "requisiciones") {
+        try {
+          const records = await getMaterialRequisitionsAction();
+          if (active) {
+            setRequisitions(records);
+            setRequisitionsError("");
+          }
+        } catch (error: unknown) {
+          if (active) {
+            setRequisitionsError(
+              error instanceof Error ? error.message : "No se pudieron cargar las requisiciones."
+            );
+          }
+        } finally {
+          if (active) setRequisitionsLoading(false);
+        }
+      }
+
+      if (!active) return;
+
+      if (isConsumptionOnly || !canManage || adminModule === "consumos") {
+        try {
+          const records = await getConsumptionHistoryAction();
+          if (active) {
+            setConsumptionHistory(records);
+            setConsumptionHistoryError("");
+          }
+        } catch (error: unknown) {
+          if (active) {
+            setConsumptionHistoryError(
+              error instanceof Error ? error.message : "No se pudo cargar el historial de consumos."
+            );
+          }
+        } finally {
+          if (active) setConsumptionHistoryLoading(false);
+        }
+      }
+    }
+
+    void loadInventoryData();
     return () => {
       active = false;
     };
   }, [adminModule, areaPages, canManage, isConsumptionOnly, refreshVersion, session, sessionReady]);
-
-  useEffect(() => {
-    if (!sessionReady || !session || isConsumptionOnly) return;
-    const shouldLoadActivity = !canManage || adminModule === "movimientos";
-    if (!shouldLoadActivity) return;
-
-    let active = true;
-    getInventoryMovementsAction()
-      .then((records) => {
-        if (!active) return;
-        setMovements(records);
-        setMovementsError("");
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          setMovementsError(error instanceof Error ? error.message : "No se pudieron cargar los movimientos.");
-        }
-      })
-      .finally(() => {
-        if (active) setMovementsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [adminModule, canManage, isConsumptionOnly, refreshVersion, session, sessionReady]);
-
-  useEffect(() => {
-    if (!sessionReady || !session || isConsumptionOnly) return;
-    const shouldLoadActivity = !canManage || adminModule === "alertas";
-    if (!shouldLoadActivity) return;
-
-    let active = true;
-    getInventoryAlertsAction()
-      .then((records) => {
-        if (!active) return;
-        setAlerts(records);
-        setAlertsError("");
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          setAlertsError(error instanceof Error ? error.message : "No se pudieron cargar las alertas.");
-        }
-      })
-      .finally(() => {
-        if (active) setAlertsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [adminModule, canManage, isConsumptionOnly, refreshVersion, session, sessionReady]);
-
-  useEffect(() => {
-    if (!sessionReady || !session || !canManage || adminModule !== "requisiciones") return;
-    let active = true;
-    getMaterialRequisitionsAction()
-      .then((records) => {
-        if (!active) return;
-        setRequisitions(records);
-        setRequisitionsError("");
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          setRequisitionsError(
-            error instanceof Error ? error.message : "No se pudieron cargar las requisiciones."
-          );
-        }
-      })
-      .finally(() => {
-        if (active) setRequisitionsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [adminModule, canManage, refreshVersion, session, sessionReady]);
-
-  useEffect(() => {
-    if (!sessionReady || !session || (!isConsumptionOnly && canManage && adminModule !== "consumos")) return;
-    let active = true;
-
-    getConsumptionHistoryAction()
-      .then((records) => {
-        if (!active) return;
-        setConsumptionHistory(records);
-        setConsumptionHistoryError("");
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        setConsumptionHistoryError(
-          error instanceof Error ? error.message : "No se pudo cargar el historial de consumos."
-        );
-      })
-      .finally(() => {
-        if (active) setConsumptionHistoryLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [adminModule, canManage, isConsumptionOnly, refreshVersion, session, sessionReady]);
 
   const updateData = () => {
     if (!canManage || adminModule === "existencias") setMaterialsLoading(true);

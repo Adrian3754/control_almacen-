@@ -6,7 +6,6 @@ import { useState, useEffect } from "react";
 import { getEmployeeSession } from "@/lib/employeeSession";
 import { EmployeeSession } from "@/lib/employeeSession";
 import { fetchTarimas } from "@/services/tarimas";
-import { fetchInventoryItems } from "@/services/inventario";
 import { fetchMovimientos } from "@/services/movimientos";
 
 // 🚀 Server Action para conteo exacto de lotes en la BD
@@ -35,6 +34,7 @@ export default function Home() {
     movimientos: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [loadingError, setLoadingError] = useState("");
 
   useEffect(() => {
     const loadSession = () => {
@@ -58,23 +58,28 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+
     const loadStats = async () => {
-      if (!session) return;
+      if (!session) {
+        setLoading(false);
+        return;
+      }
       if (Number(session.nivel_jerarquia) === 4) {
         setLoading(false);
         return;
       }
 
-      try {
-        setLoading(true);
-        
-        const [tarimas, , movimientos, conteoLotes] = await Promise.all([
-          fetchTarimas(),
-          fetchInventoryItems(),
-          fetchMovimientos(),
-          getLotesCountByEstadoAction(),
-        ]);
+      setLoading(true);
+      setLoadingError("");
+      const errors: string[] = [];
+      let kilosDisponibles = 0;
+      let kilosCuartoFrio = 0;
+      let movimientosCount = 0;
 
+      try {
+        const movimientos = await fetchMovimientos();
+        movimientosCount = movimientos.length;
         const kilosNetos = movimientos.reduce((acc, m) => {
           const kilos = Number(m.kilos || 0);
           if ((m.tipo || "").toLowerCase() === "entrada") return acc + kilos;
@@ -82,31 +87,56 @@ export default function Home() {
           return acc + kilos;
         }, 0);
 
-        const totalKilos = movimientos.length ? kilosNetos : tarimas.reduce((sum, t) => sum + (t.weight || 0), 0);
-
-        const kilosCuartoFrio = movimientos
+        kilosCuartoFrio = movimientos
           .filter((m) => (m.ubicacion || "").toLowerCase().includes("cuarto frio") || (m.ubicacion || "").toLowerCase().includes("cuarto frío"))
           .reduce((acc, m) => {
             const kilos = Number(m.kilos || 0);
             return (m.tipo || "").toLowerCase() === "salida" ? acc - kilos : acc + kilos;
           }, 0);
 
-        setStats({
-          kilosDisponibles: Math.max(0, Math.round(totalKilos)),
-          kilosCuartoFrio: Math.max(0, Math.round(kilosCuartoFrio)),
-          lotesPorDescargar: conteoLotes.porDescargar, 
-          lotesDescargados: conteoLotes.descargados,   
-          movimientos: movimientos.length,
-        });
-
+        kilosDisponibles = movimientos.length ? kilosNetos : 0;
       } catch (error) {
-        console.error("Error loading stats:", error);
-      } finally {
-        setLoading(false);
+        console.error("Error loading movements:", error);
+        errors.push("No se pudieron cargar los movimientos.");
       }
+
+      if (movimientosCount === 0 && errors.length === 0) {
+        try {
+          const tarimas = await fetchTarimas();
+          kilosDisponibles = tarimas.reduce((sum, tarima) => sum + (tarima.weight || 0), 0);
+        } catch (error) {
+          console.error("Error loading pallets:", error);
+          errors.push("No se pudieron cargar las tarimas.");
+        }
+      }
+
+      let lotesPorDescargar = 0;
+      let lotesDescargados = 0;
+      try {
+        const conteoLotes = await getLotesCountByEstadoAction();
+        lotesPorDescargar = conteoLotes.porDescargar;
+        lotesDescargados = conteoLotes.descargados;
+      } catch (error) {
+        console.error("Error loading lot counts:", error);
+        errors.push("No se pudo cargar el conteo de lotes.");
+      }
+
+      if (!active) return;
+      setStats({
+        kilosDisponibles: Math.max(0, Math.round(kilosDisponibles)),
+        kilosCuartoFrio: Math.max(0, Math.round(kilosCuartoFrio)),
+        lotesPorDescargar,
+        lotesDescargados,
+        movimientos: movimientosCount,
+      });
+      setLoadingError(errors.join(" "));
+      setLoading(false);
     };
 
-    loadStats();
+    void loadStats();
+    return () => {
+      active = false;
+    };
   }, [session]);
 
   const isAdmin = Number(session?.nivel_jerarquia) === 1;
@@ -167,6 +197,11 @@ export default function Home() {
   return (
     <main className="min-h-screen bg-linear-to-br from-emerald-50/70 via-slate-50 to-amber-50/60">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-12">
+        {loadingError ? (
+          <p role="alert" className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            {loadingError} Los indicadores pueden estar incompletos; intenta recargar la página.
+          </p>
+        ) : null}
         
         {/* Bienvenida */}
         <div className="mb-6 sm:mb-8">

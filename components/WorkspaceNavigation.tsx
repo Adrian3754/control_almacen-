@@ -26,6 +26,7 @@ const navigationItems = [
   { href: "/cortes", label: "Cortes", icon: "🌿", minLevel: 3 },
   { href: "/mermas", label: "Gráfica de mermas", icon: "📊", minLevel: 3 },
   { href: "/tarimas", label: "Tarimas", icon: "📦", minLevel: 3 },
+  { href: "/cuarto-frio", label: "Cuarto frío", icon: "❄️", minLevel: 3 },
   { href: "/calidad/muestreo", label: "Calidad", icon: "✅", minLevel: 3 },
   { href: "/sorteo", label: "Sorteo", icon: "🎯", minLevel: 3 },
   { href: "/cuentas", label: "Cuentas", icon: "🧾", minLevel: 3 },
