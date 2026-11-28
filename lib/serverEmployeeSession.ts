@@ -2,9 +2,10 @@ import "server-only";
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
+import { EMPLOYEE_SESSION_DURATION_MS } from "@/lib/employeeSession";
 
 const COOKIE_NAME = "mlopez_employee_session";
-const SESSION_MAX_AGE_SECONDS = 60 * 60 * 12;
+const SESSION_MAX_AGE_SECONDS = EMPLOYEE_SESSION_DURATION_MS / 1000;
 
 type SessionPayload = {
   numero_empleado: string;

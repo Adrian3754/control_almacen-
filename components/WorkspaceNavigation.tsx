@@ -4,15 +4,14 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import {
-  clearEmployeeSessionAction,
-} from "@/components/actions/auth.actions";
+import { clearEmployeeSessionAction } from "@/components/actions/auth.actions";
 import {
   removeInventoryPushSubscriptionAction,
   saveInventoryPushSubscriptionAction,
 } from "@/components/actions/inventario-materiales.actions";
 import {
   clearEmployeeSession,
+  EMPLOYEE_SESSION_DURATION_MS,
   getEmployeeSession,
   type EmployeeSession,
 } from "@/lib/employeeSession";
@@ -24,7 +23,9 @@ const navigationItems = [
   { href: "/movimientos", label: "Movimientos", icon: "🔄", minLevel: 3 },
   { href: "/inventario", label: "Materiales y compras", icon: "🧰", minLevel: 4 },
   { href: "/cortes", label: "Cortes", icon: "🌿", minLevel: 3 },
-  { href: "/mermas", label: "Gráfica de mermas", icon: "📊", minLevel: 3 },
+  { href: "/merma-recepcion", label: "Merma de recepción", icon: "📊", minLevel: 3 },
+  { href: "/mermas", label: "Mermas", icon: "♻️", minLevel: 3 },
+  { href: "/embarques", label: "Embarques", icon: "🚚", minLevel: 3 },
   { href: "/tarimas", label: "Tarimas", icon: "📦", minLevel: 3 },
   { href: "/cuarto-frio", label: "Cuarto frío", icon: "❄️", minLevel: 3 },
   { href: "/calidad/muestreo", label: "Calidad", icon: "✅", minLevel: 3 },
@@ -32,7 +33,8 @@ const navigationItems = [
   { href: "/cuentas", label: "Cuentas", icon: "🧾", minLevel: 3 },
   { href: "/profile", label: "Mi perfil", icon: "👤", minLevel: 3 },
   { href: "/reportes", label: "Reportes", icon: "📊", minLevel: 2 },
-  { href: "/produccion", label: "Producción", icon: "⚙️", minLevel: 1 },
+  { href: "/produccion", label: "Producción", icon: "⚙️", minLevel: 3 },
+  { href: "/despulpado", label: "Despulpado", icon: "🧑‍🍳", minLevel: 1 },
   { href: "/settings", label: "Configuración", icon: "🛠️", minLevel: 1 },
   { href: "/settings/usuarios", label: "Usuarios y permisos", icon: "👥", minLevel: 1 },
 ] as const;
@@ -109,11 +111,56 @@ export default function WorkspaceNavigation({
     };
   }, [session]);
 
+  useEffect(() => {
+    if (!session) return;
+
+    const expiresAt = Date.parse(session.loggedAt) + EMPLOYEE_SESSION_DURATION_MS;
+    let timeout: number | undefined;
+    let expired = false;
+
+    const expireSession = async () => {
+      if (expired) return;
+      expired = true;
+      clearEmployeeSession();
+      setSession(null);
+      router.replace("/");
+      try {
+        await clearEmployeeSessionAction();
+      } catch (error: unknown) {
+        console.error("No se pudo limpiar la sesión vencida del servidor:", error);
+      }
+    };
+
+    const checkExpiration = () => {
+      const remaining = expiresAt - Date.now();
+      if (!Number.isFinite(expiresAt) || remaining <= 0) {
+        void expireSession();
+      } else {
+        timeout = window.setTimeout(checkExpiration, remaining);
+      }
+    };
+
+    const checkOnReturn = () => {
+      if (document.visibilityState === "visible") {
+        checkExpiration();
+      }
+    };
+
+    checkExpiration();
+    document.addEventListener("visibilitychange", checkOnReturn);
+    return () => {
+      if (timeout !== undefined) {
+        window.clearTimeout(timeout);
+      }
+      document.removeEventListener("visibilitychange", checkOnReturn);
+    };
+  }, [router, session]);
+
   const isStandalonePage = pathname === "/" || pathname === "/login";
 
   useEffect(() => {
     if (!isStandalonePage && sessionChecked && !session) {
-      router.replace("/login");
+      router.replace("/");
     }
   }, [isStandalonePage, router, session, sessionChecked]);
 
@@ -176,7 +223,7 @@ export default function WorkspaceNavigation({
       clearEmployeeSession();
       setSession(null);
       setMobileMenuOpen(false);
-      router.replace("/login");
+      router.replace("/");
     } catch (error: unknown) {
       console.error("No se pudo cerrar la sesión del servidor:", error);
       setLogoutError("No se pudo cerrar la sesión. Revisa tu conexión e inténtalo otra vez.");

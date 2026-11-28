@@ -1,3 +1,5 @@
+export const EMPLOYEE_SESSION_DURATION_MS = 2 * 60 * 60 * 1000;
+
 export type EmployeeSession = {
   numero_empleado: string;
   nombre?: string;

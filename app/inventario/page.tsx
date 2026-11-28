@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
   createMaterialAreaAction,
   getConsumptionHistoryAction,
@@ -325,6 +325,8 @@ function MaterialSelect({
   const [selectedMaterial, setSelectedMaterial] = useState<MaterialConsumo | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [isOpen, setIsOpen] = useState(false);
+  const searchId = useId();
 
   useEffect(() => {
     if (disabled) return;
@@ -358,53 +360,100 @@ function MaterialSelect({
     : materials;
 
   return (
-    <label className="block text-sm font-medium text-slate-700">
-      Material y área
+    <div className="block text-sm font-medium text-slate-700">
+      <label htmlFor={searchId}>Material y área</label>
       <input
+        id={searchId}
         type="search"
         value={search}
         onChange={(event) => {
           setLoading(true);
           setError("");
           setSearch(event.target.value);
+          setIsOpen(true);
         }}
+        onFocus={() => setIsOpen(true)}
         disabled={disabled}
         className={fieldClass}
         placeholder={area ? `Buscar en ${area}` : "Buscar material por nombre"}
         aria-label="Buscar material"
       />
-      <select
-        required
-        disabled={disabled || loading || visibleMaterials.length === 0}
-        value={value}
-        onChange={(event) => {
-          const selected = visibleMaterials.find((material) => material.id === event.target.value) ?? null;
-          setSelectedMaterial(selected);
-          onChange(event.target.value);
-        }}
-        className={fieldClass}
+      <button
+        type="button"
+        disabled={disabled}
+        aria-expanded={isOpen}
+        aria-controls={`${searchId}-options`}
+        onClick={() => setIsOpen((open) => !open)}
+        className={`${fieldClass} flex min-h-12 items-center justify-between gap-3 text-left ${
+          value ? "text-slate-900" : "text-slate-500"
+        }`}
       >
-        <option value="">
-          {disabled ? "Primero selecciona un área" : loading ? "Buscando materiales..." : "Selecciona un material"}
-        </option>
-        {visibleMaterials.map((material) => (
-          <option key={material.id} value={material.id}>
-            {material.nombre} · {material.area} ({material.unidad})
-          </option>
-        ))}
-      </select>
-      {error ? <span role="alert" className="mt-1 block text-xs text-rose-700">{error}</span> : null}
-      {!disabled && !loading && !error && visibleMaterials.length === 0 ? (
-        <span className="mt-1 block text-xs text-amber-800">
-          {search ? "No hay materiales que coincidan con la búsqueda." : "No hay materiales activos para seleccionar."}
+        <span className="min-w-0 truncate">
+          {disabled
+            ? "Primero selecciona un área"
+            : loading
+              ? "Buscando materiales..."
+              : selectedMaterial?.nombre ?? "Selecciona un material"}
         </span>
+        <span aria-hidden="true" className="shrink-0 text-slate-400">
+          {isOpen ? "▲" : "▼"}
+        </span>
+      </button>
+      {isOpen && !disabled ? (
+        <div
+          id={`${searchId}-options`}
+          role="listbox"
+          aria-label="Materiales disponibles"
+          className="mt-2 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg"
+        >
+          {loading ? (
+            <p className="px-3 py-4 text-center text-sm text-slate-500">Buscando materiales...</p>
+          ) : visibleMaterials.length > 0 ? (
+            visibleMaterials.map((material) => (
+              <button
+                key={material.id}
+                type="button"
+                role="option"
+                aria-selected={value === material.id}
+                onClick={() => {
+                  setSelectedMaterial(material);
+                  onChange(material.id);
+                  setIsOpen(false);
+                }}
+                className={`flex min-h-14 w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition ${
+                  value === material.id
+                    ? "bg-emerald-50 text-emerald-900"
+                    : "text-slate-800 hover:bg-slate-50"
+                }`}
+              >
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold">{material.nombre}</span>
+                  <span className="mt-0.5 block truncate text-xs text-slate-500">{material.area}</span>
+                </span>
+                <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
+                  {material.unidad}
+                </span>
+              </button>
+            ))
+          ) : (
+            <p className="px-3 py-4 text-center text-sm text-slate-500">
+              {search ? "No hay materiales que coincidan con la búsqueda." : "No hay materiales activos para seleccionar."}
+            </p>
+          )}
+        </div>
       ) : null}
+      {error ? <span role="alert" className="mt-1 block text-xs text-rose-700">{error}</span> : null}
       {!disabled && !loading && materials.length === 50 ? (
         <span className="mt-1 block text-xs text-slate-500">
           Se muestran hasta 50 resultados. Escribe un nombre más específico si no aparece el material.
         </span>
       ) : null}
-    </label>
+      {value && selectedMaterial ? (
+        <span className="mt-1.5 block text-xs text-slate-500">
+          Seleccionado: {selectedMaterial.nombre} · {selectedMaterial.area} · {selectedMaterial.unidad}
+        </span>
+      ) : null}
+    </div>
   );
 }
 

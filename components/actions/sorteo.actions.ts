@@ -28,6 +28,12 @@ export type InventarioCuartoFrio = {
   enCuartoFrio: TarimaCuartoFrio[];
 };
 
+export type InventarioFrutaKilos = {
+  almacen: number;
+  cuartoFrio: number;
+  produccion: number;
+};
+
 type SorteoInput = {
   registroCorteId: string;
   numeroTarima: string;
@@ -129,6 +135,40 @@ export async function getInventarioCuartoFrioAction(): Promise<InventarioCuartoF
   };
 }
 
+export async function getInventarioFrutaKilosAction(): Promise<InventarioFrutaKilos> {
+  const { supabase } = await getAuthenticatedSupabase();
+  const kilos: InventarioFrutaKilos = { almacen: 0, cuartoFrio: 0, produccion: 0 };
+  const pageSize = 500;
+  let offset = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from("sorteos_fruta")
+      .select("id, ubicacion_fruta, cantidad_kg")
+      .order("id", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+
+    if (error) {
+      console.error("Error al consultar kilos por ubicación de fruta:", error.message);
+      throw new Error("No se pudieron cargar los kilos de fruta por ubicación.");
+    }
+
+    for (const row of data ?? []) {
+      const quantity = Number(row.cantidad_kg);
+      if (!Number.isFinite(quantity) || quantity <= 0) continue;
+
+      if (row.ubicacion_fruta === "Almacén") kilos.almacen += quantity;
+      else if (row.ubicacion_fruta === "Cuarto frío") kilos.cuartoFrio += quantity;
+      else if (row.ubicacion_fruta === "Producción") kilos.produccion += quantity;
+    }
+
+    if (!data || data.length < pageSize) break;
+    offset += pageSize;
+  }
+
+  return kilos;
+}
+
 export async function crearSorteoAction(input: SorteoInput): Promise<Sorteo> {
   if (!input || typeof input !== "object") throw new Error("Completa los datos del sorteo.");
 
@@ -180,6 +220,7 @@ export async function crearSorteoAction(input: SorteoInput): Promise<Sorteo> {
 
   revalidatePath("/sorteo");
   revalidatePath("/cuarto-frio");
+  revalidatePath("/dashboard");
   return mapSorteo(data);
 }
 
@@ -203,6 +244,7 @@ export async function pasarTarimaACuartoFrioAction(sorteoIdInput: string): Promi
   revalidatePath("/movimientos");
   revalidatePath("/sorteo");
   revalidatePath("/cuarto-frio");
+  revalidatePath("/dashboard");
 }
 
 export async function marcarSalidaCuartoFrioAction(sorteoIdInput: string): Promise<void> {
@@ -225,4 +267,8 @@ export async function marcarSalidaCuartoFrioAction(sorteoIdInput: string): Promi
   revalidatePath("/movimientos");
   revalidatePath("/sorteo");
   revalidatePath("/cuarto-frio");
+  revalidatePath("/produccion");
+  revalidatePath("/mermas");
+  revalidatePath("/embarques");
+  revalidatePath("/dashboard");
 }

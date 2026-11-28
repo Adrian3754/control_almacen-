@@ -5,11 +5,8 @@ import Image from "next/image";
 import { useState, useEffect } from "react";
 import { getEmployeeSession } from "@/lib/employeeSession";
 import { EmployeeSession } from "@/lib/employeeSession";
-import { fetchTarimas } from "@/services/tarimas";
-import { fetchMovimientos } from "@/services/movimientos";
-
-// 🚀 Server Action para conteo exacto de lotes en la BD
-import { getLotesCountByEstadoAction } from "@/components/actions/lotes.actions"; 
+import { getLotesCountByEstadoAction } from "@/components/actions/lotes.actions";
+import { getInventarioFrutaKilosAction } from "@/components/actions/sorteo.actions";
 
 const Icons = {
   tarima: "📦",
@@ -28,10 +25,11 @@ export default function Home() {
   const [sessionReady, setSessionReady] = useState(false);
   const [stats, setStats] = useState({
     kilosDisponibles: 0,
+    kilosAlmacen: 0,
     kilosCuartoFrio: 0,
+    kilosProduccion: 0,
     lotesPorDescargar: 0, 
     lotesDescargados: 0,  
-    movimientos: 0,
   });
   const [loading, setLoading] = useState(true);
   const [loadingError, setLoadingError] = useState("");
@@ -73,41 +71,17 @@ export default function Home() {
       setLoading(true);
       setLoadingError("");
       const errors: string[] = [];
-      let kilosDisponibles = 0;
+      let kilosAlmacen = 0;
       let kilosCuartoFrio = 0;
-      let movimientosCount = 0;
-
+      let kilosProduccion = 0;
       try {
-        const movimientos = await fetchMovimientos();
-        movimientosCount = movimientos.length;
-        const kilosNetos = movimientos.reduce((acc, m) => {
-          const kilos = Number(m.kilos || 0);
-          if ((m.tipo || "").toLowerCase() === "entrada") return acc + kilos;
-          if ((m.tipo || "").toLowerCase() === "salida") return acc - kilos;
-          return acc + kilos;
-        }, 0);
-
-        kilosCuartoFrio = movimientos
-          .filter((m) => (m.ubicacion || "").toLowerCase().includes("cuarto frio") || (m.ubicacion || "").toLowerCase().includes("cuarto frío"))
-          .reduce((acc, m) => {
-            const kilos = Number(m.kilos || 0);
-            return (m.tipo || "").toLowerCase() === "salida" ? acc - kilos : acc + kilos;
-          }, 0);
-
-        kilosDisponibles = movimientos.length ? kilosNetos : 0;
+        const inventarioFruta = await getInventarioFrutaKilosAction();
+        kilosAlmacen = inventarioFruta.almacen;
+        kilosCuartoFrio = inventarioFruta.cuartoFrio;
+        kilosProduccion = inventarioFruta.produccion;
       } catch (error) {
-        console.error("Error loading movements:", error);
-        errors.push("No se pudieron cargar los movimientos.");
-      }
-
-      if (movimientosCount === 0 && errors.length === 0) {
-        try {
-          const tarimas = await fetchTarimas();
-          kilosDisponibles = tarimas.reduce((sum, tarima) => sum + (tarima.weight || 0), 0);
-        } catch (error) {
-          console.error("Error loading pallets:", error);
-          errors.push("No se pudieron cargar las tarimas.");
-        }
+        console.error("Error loading fruit inventory totals:", error);
+        errors.push(error instanceof Error ? error.message : "No se pudieron cargar los kilos de fruta.");
       }
 
       let lotesPorDescargar = 0;
@@ -123,11 +97,12 @@ export default function Home() {
 
       if (!active) return;
       setStats({
-        kilosDisponibles: Math.max(0, Math.round(kilosDisponibles)),
-        kilosCuartoFrio: Math.max(0, Math.round(kilosCuartoFrio)),
+        kilosDisponibles: kilosAlmacen + kilosCuartoFrio,
+        kilosAlmacen,
+        kilosCuartoFrio,
+        kilosProduccion,
         lotesPorDescargar,
         lotesDescargados,
-        movimientos: movimientosCount,
       });
       setLoadingError(errors.join(" "));
       setLoading(false);
@@ -139,8 +114,6 @@ export default function Home() {
     };
   }, [session]);
 
-  const isAdmin = Number(session?.nivel_jerarquia) === 1;
-  const isSupervisor = Number(session?.nivel_jerarquia) === 2;
   const isConsumptionOnly = Number(session?.nivel_jerarquia) === 4;
 
   if (!sessionReady) {
@@ -181,12 +154,20 @@ export default function Home() {
   }
 
   const quickLinks = [
-    { href: "/inventario", label: "Nuevo Inventario", icon: "📝", color: "green", show: true },
-    { href: "/lotes", label: "Ver Lotes", icon: "📋", color: "green", show: true },
-    { href: "/movimientos", label: "Registrar Movimiento", icon: "➕", color: "gold", show: true },
-    { href: "/tarimas", label: "Gestionar Tarimas", icon: "🎯", color: "green", show: true },
-    { href: "/repostes", label: "Reportes", icon: "📊", color: "gold", show: isAdmin || isSupervisor },
-    { href: "/settings/usuarios", label: "Usuarios", icon: "👥", color: "green", show: isAdmin },
+    { href: "/sorteo", label: "Sorteo", description: "Registra tarimas y lotes de fruta.", icon: "🎯", color: "green", minLevel: 3 },
+    { href: "/cuarto-frio", label: "Almacén y cuarto frío", description: "Consulta ubicaciones y registra traslados.", icon: "❄️", color: "gold", minLevel: 3 },
+    { href: "/produccion", label: "Producción", description: "Consulta las tarimas enviadas desde cuarto frío.", icon: "⚙️", color: "green", minLevel: 3 },
+    { href: "/mermas", label: "Mermas", description: "Registra en almacén el lote, categoría y peso recibido.", icon: "♻️", color: "gold", minLevel: 3 },
+    { href: "/embarques", label: "Embarques", description: "Registra palets, 126 cajas por palet y lotes.", icon: "🚚", color: "green", minLevel: 3 },
+    { href: "/despulpado", label: "Despulpado", description: "Captura y consulta los pesajes del proceso.", icon: "🧑‍🍳", color: "gold", minLevel: 1 },
+    { href: "/merma-recepcion", label: "Merma de recepción", description: "Consulta la merma calculada al 5% por recepción.", icon: "📊", color: "green", minLevel: 3 },
+    { href: "/inventario", label: "Materiales y compras", description: "Consulta existencias y registra consumos.", icon: "📝", color: "green", minLevel: 4 },
+    { href: "/lotes", label: "Lotes", description: "Consulta lotes y su estado de descarga.", icon: "📋", color: "green", minLevel: 3 },
+    { href: "/movimientos", label: "Movimientos", description: "Consulta y registra entradas y salidas.", icon: "🔄", color: "gold", minLevel: 3 },
+    { href: "/tarimas", label: "Tarimas", description: "Administra tarimas de almacén.", icon: "📦", color: "green", minLevel: 3 },
+    { href: "/cortes", label: "Cortes", description: "Consulta registros de corte y recepción.", icon: "🌿", color: "gold", minLevel: 3 },
+    { href: "/reportes", label: "Reportes", description: "Consulta reportes del almacén.", icon: "📈", color: "gold", minLevel: 2 },
+    { href: "/settings/usuarios", label: "Usuarios y permisos", description: "Administra usuarios del sistema.", icon: "👥", color: "green", minLevel: 1 },
   ];
 
   const colorClasses: Record<string, string> = {
@@ -247,12 +228,11 @@ export default function Home() {
         </div>
 
         {/* KPIs Grid Adaptable (1 col en móvil, 2 en tablet, 4 en PC) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-8 sm:mb-10">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 mb-8 sm:mb-10">
           {[
-            { icon: Icons.kilo, label: "Kilos Disponibles (Total)", value: loading ? "..." : `${stats.kilosDisponibles} Kg`, color: "green" },
-            { icon: Icons.kilo, label: "Kilos en Cuarto Frío", value: loading ? "..." : `${stats.kilosCuartoFrio} Kg`, color: "green" },
-            { icon: Icons.downloading, label: "Lotes Por Descargar", value: loading ? "..." : stats.lotesPorDescargar, color: "gold" },
-            { icon: Icons.lote, label: "Lotes Descargados", value: loading ? "..." : stats.lotesDescargados, color: "green" },
+            { icon: Icons.kilo, label: "Kilos Disponibles (Almacén + Cuarto Frío)", value: loading ? "..." : `${stats.kilosDisponibles.toLocaleString("es-MX", { maximumFractionDigits: 3 })} Kg`, color: "green" },
+            { icon: Icons.tarima, label: "Kilos en Almacén", value: loading ? "..." : `${stats.kilosAlmacen.toLocaleString("es-MX", { maximumFractionDigits: 3 })} Kg`, color: "gold" },
+            { icon: Icons.inventario, label: "Kilos enviados a Producción", value: loading ? "..." : `${stats.kilosProduccion.toLocaleString("es-MX", { maximumFractionDigits: 3 })} Kg`, color: "gold" },
           ].map((stat, idx) => (
             <div key={idx} className="bg-white rounded-2xl shadow-sm p-5 sm:p-6 border border-emerald-100 hover:shadow-md transition-all duration-200">
               <div className="flex items-center justify-between gap-2">
@@ -272,20 +252,25 @@ export default function Home() {
 
         {/* Acciones Rápidas (Grid auto-adaptable con control de desborde de texto) */}
         <div className="mb-8 sm:mb-10">
-          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 mb-4 sm:mb-6">Acciones Rápidas</h2>
+          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 mb-4 sm:mb-6">Acceso rápido a los módulos</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
             {quickLinks
-              .filter((link) => link.show)
-              .map((link, idx) => (
+              .filter((link) => Number(session?.nivel_jerarquia) <= link.minLevel)
+              .map((link) => (
                 <Link
-                  key={idx}
+                  key={link.href}
                   href={link.href}
-                  className={`group bg-linear-to-r ${colorClasses[link.color]} text-white rounded-xl p-4 sm:p-6 shadow-md hover:shadow-xl transition-all duration-200 transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer`}
+                  className={`group flex min-h-28 items-center bg-linear-to-r ${colorClasses[link.color]} text-white rounded-xl p-4 sm:p-5 shadow-md hover:shadow-xl transition-all duration-200 transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer`}
                 >
                   <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                     <span className="text-3xl sm:text-4xl shrink-0 select-none">{link.icon}</span>
-                    <span className="font-semibold text-base sm:text-lg tracking-wide truncate group-hover:scale-[1.02] transition-transform duration-200">
-                      {link.label}
+                    <span className="min-w-0">
+                      <span className="block font-semibold text-base sm:text-lg tracking-wide group-hover:translate-x-0.5 transition-transform duration-200">
+                        {link.label}
+                      </span>
+                      <span className="mt-1 block text-sm leading-5 text-white/85">
+                        {link.description}
+                      </span>
                     </span>
                   </div>
                 </Link>
@@ -317,7 +302,9 @@ export default function Home() {
             </div>
             <div className="border-b sm:border-b-0 sm:border-r border-slate-100 pb-3 sm:pb-0 sm:pr-4">
               <p className="text-slate-400 font-medium mb-1">Módulos Disponibles</p>
-              <p className="text-slate-800 font-semibold">7 módulos</p>
+              <p className="text-slate-800 font-semibold">
+                {quickLinks.filter((link) => Number(session?.nivel_jerarquia) <= link.minLevel).length} accesos rápidos
+              </p>
             </div>
             <div>
               <p className="text-slate-400 font-medium mb-1">Estado</p>

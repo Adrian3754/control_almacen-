@@ -1,536 +1,261 @@
 "use client";
 
-import ModalProduccion, { RegistroPesaje } from '@/components/modals/ModalProduccion';
-import { getDespulpadoresAction } from '@/components/actions/usuarios.actions';
-import { exportToCSV } from '@/lib/excel';
-import React, { useState, useMemo, useEffect } from 'react';
-import { operatorSummaryRows } from '@/lib/excel';
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import {
+  getMermasAlmacenAction,
+  getKilosEmbarcadosPorLoteAction,
+  getProduccionTarimasAction,
+  type MermaAlmacen,
+  type TarimaProduccion,
+} from "@/components/actions/produccion-fruta.actions";
 
-const normalizeOperatorName = (value: string) => {
-  return (value || 'Sin nombre')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
-};
+function fechaRecepcionVisible(value: string) {
+  return new Date(`${value}T00:00:00`).toLocaleDateString("es-MX", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
 
-const showToast = (message: string, type: 'success' | 'error' = 'success') => {
-  if (typeof window === 'undefined') return;
+function fechaHoraVisible(value: string) {
+  if (!value) return "—";
+  return new Date(value).toLocaleString("es-MX", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
-  const existing = document.getElementById('production-toast');
-  if (existing) existing.remove();
+function pesoVisible(value: number) {
+  return `${value.toLocaleString("es-MX", { maximumFractionDigits: 3 })} kg`;
+}
 
-  const toast = document.createElement('div');
-  toast.id = 'production-toast';
-  toast.textContent = message;
-  toast.style.position = 'fixed';
-  toast.style.right = '24px';
-  toast.style.bottom = '24px';
-  toast.style.zIndex = '9999';
-  toast.style.padding = '12px 16px';
-  toast.style.borderRadius = '12px';
-  toast.style.fontSize = '14px';
-  toast.style.fontWeight = '600';
-  toast.style.boxShadow = '0 10px 25px rgba(15, 23, 42, 0.18)';
-  toast.style.color = '#fff';
-  toast.style.background = type === 'success' ? '#16a34a' : '#dc2626';
-
-  document.body.appendChild(toast);
-  setTimeout(() => toast.remove(), 2500);
-};
-
-export default function ProduccionPage() {
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [registros, setRegistros] = useState<RegistroPesaje[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [historialOperador, setHistorialOperador] = useState<{ nombre: string; entries: RegistroPesaje[] } | null>(null);
-  const [pesoEditado, setPesoEditado] = useState<Record<string, string>>({});
-  const [empleadosProduccion, setEmpleadosProduccion] = useState<Array<{ id: string; nombre: string; numero_empleado: string }>>([]);
-  const [confirmDelete, setConfirmDelete] = useState<{ open: boolean; title: string; message: string; onConfirm: () => Promise<void> | void } | null>(null);
+export default function ProduccionFrutaPage() {
+  const [tarimas, setTarimas] = useState<TarimaProduccion[]>([]);
+  const [mermas, setMermas] = useState<MermaAlmacen[]>([]);
+  const [kilosEmbarcadosPorLote, setKilosEmbarcadosPorLote] = useState<Record<string, number>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    const cargarEmpleadosProduccion = async () => {
-      try {
-        const usuarios = await getDespulpadoresAction();
-        const lista = usuarios
-          .filter((usuario) => usuario.nombre_completo)
-          .map((usuario) => ({
-            id: String(usuario.id_despulpador ?? usuario.id ?? ''),
-            nombre: String(usuario.nombre_completo || 'Sin nombre'),
-            numero_empleado: String(usuario.id_despulpador ?? usuario.id ?? '').trim(),
-          }))
-          .filter((usuario) => usuario.id && usuario.nombre);
-
-        setEmpleadosProduccion(lista);
-      } catch (err) {
-        console.error('Error cargando usuarios de producción:', err);
-        setEmpleadosProduccion([]);
-      }
-    };
-
-    cargarEmpleadosProduccion();
-  }, []);
-
-  const editarRegistro = async (id: string, cambios: Partial<RegistroPesaje>) => {
-    try {
-      setLoading(true);
-      const res = await fetch('/api/produccion', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, ...cambios })
-      });
-
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error || 'No se pudo actualizar el pesaje.');
-      }
-
-      await cargarRegistros();
-      showToast('Pesaje actualizado correctamente.', 'success');
-    } catch (err) {
-      console.error('Error actualizando pesaje:', err);
-      showToast(err instanceof Error ? err.message : 'No se pudo actualizar el pesaje.', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const abrirHistorialOperador = (nombre: string) => {
-    const entries = [...registros]
-      .filter((registro) => normalizeOperatorName(registro.nombre || 'Sin nombre') === normalizeOperatorName(nombre))
-      .sort((a, b) => Number(new Date(b.fecha || 0)) - Number(new Date(a.fecha || 0)));
-
-    setHistorialOperador({ nombre, entries });
-    setPesoEditado({});
-  };
-
-  const guardarPesoDesdeHistorial = async (registro: RegistroPesaje) => {
-    const nuevoPeso = Number(pesoEditado[registro.id] ?? registro.peso);
-
-    if (Number.isNaN(nuevoPeso)) {
-      showToast('El peso no es válido.', 'error');
-      return;
-    }
-
-    await editarRegistro(registro.id, {
-      nombre: registro.nombre,
-      lote: registro.lote,
-      producto: registro.producto,
-      peso: nuevoPeso,
-    });
-
-    if (historialOperador) {
-      const siguiente = {
-        nombre: historialOperador.nombre,
-        entries: historialOperador.entries.map((item) =>
-          item.id === registro.id ? { ...item, peso: nuevoPeso } : item
-        )
-      };
-      setHistorialOperador(siguiente);
-    }
-  };
-
-  const siguienteNumeroPesaje = registros.length + 1;
-
-  useEffect(() => {
-    cargarRegistros();
-  }, []);
-
-  const cargarRegistros = async () => {
-    try {
-      setLoading(true);
-      const res = await fetch('/api/produccion');
-      const json = await res.json();
-
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error || 'No se pudieron cargar los pesajes.');
-      }
-
-      setRegistros(json.data || []);
-      setError(null);
-    } catch (err) {
-      console.error('Error cargando pesajes:', err);
-      setError(err instanceof Error ? err.message : 'Error cargando pesajes.');
-      setRegistros([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const agregarRegistro = async (nuevoDato: Omit<RegistroPesaje, 'id' | 'fecha' | 'numeroPesaje'>) => {
-    try {
-      setLoading(true);
-      const res = await fetch('/api/produccion', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...nuevoDato,
-          fecha: new Date().toISOString(),
-          numeroPesaje: registros.length + 1,
-        })
-      });
-
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error || 'No se pudo guardar el pesaje.');
-      }
-
-      setRegistros(prev => [json.data, ...prev]);
-      setError(null);
-    } catch (err) {
-      console.error('Error guardando pesaje:', err);
-      setError(err instanceof Error ? err.message : 'Error guardando pesaje.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const calcularTotales = (items: RegistroPesaje[]) => {
-    const map = new Map<string, { nombre: string; count: number; peso: number }>();
-
-    items.forEach(r => {
-      const nombreOriginal = (r.nombre || 'Sin nombre').trim() || 'Sin nombre';
-      const key = normalizeOperatorName(nombreOriginal);
-      const cur = map.get(key) ?? { nombre: nombreOriginal, count: 0, peso: 0 };
-
-      cur.count += 1;
-      cur.peso += Number(r.peso ?? 0);
-      if (!cur.nombre || cur.nombre === 'Sin nombre') {
-        cur.nombre = nombreOriginal;
-      }
-
-      map.set(key, cur);
-    });
-
-    return Array.from(map.values()).map(v => ({ nombre: v.nombre, count: v.count, peso: v.peso }));
-  };
-
-  const abrirConfirmacionEliminar = (title: string, message: string, onConfirm: () => Promise<void> | void) => {
-    setHistorialOperador(null);
-    setConfirmDelete({ open: true, title, message, onConfirm });
-  };
-
-  const manejarCorteTurno = async () => {
-    if (registros.length === 0) {
-      showToast('No hay pesajes para realizar el corte.', 'error');
-      return;
-    }
-
-    const confirmarCorte = window.confirm('¿Realizar corte de turno?');
-    if (!confirmarCorte) {
-      return;
-    }
-
-    try {
-      const totales = calcularTotales(registros);
-      totales.sort((a, b) => b.peso - a.peso);
-      const rows = operatorSummaryRows(totales);
-      const filename = `corte_resumen_${new Date().toISOString().replace(/[:.]/g,'-')}.csv`;
-      exportToCSV(filename, rows);
-    } catch (e) {
-      console.error('Error exportando CSV', e);
-    }
-
-    try {
-      const res = await fetch('/api/produccion/corte', {
-        method: 'POST',
-      });
-      const json = await res.json();
-
-      if (!res.ok || !json.ok) {
-        throw new Error(json.message || 'Error al guardar el corte en el servidor.');
-      }
-
-      await cargarRegistros();
-      showToast('Corte realizado correctamente.', 'success');
-    } catch (err) {
-      console.error(err);
-      showToast(err instanceof Error ? err.message : 'Error al enviar datos al servidor.', 'error');
-    }
-  };
-
-  const eliminarRegistro = async (id: string) => {
-    abrirConfirmacionEliminar(
-      'Eliminar pesaje',
-      '¿Deseas eliminar este pesaje? Esta acción no se puede deshacer.',
-      async () => {
-        try {
-          setLoading(true);
-          const res = await fetch(`/api/produccion?id=${encodeURIComponent(id)}`, {
-            method: 'DELETE',
-          });
-          const json = await res.json();
-
-          if (!res.ok || !json.ok) {
-            throw new Error(json.error || 'No se pudo eliminar el pesaje.');
-          }
-
-          await cargarRegistros();
-          showToast('Pesaje eliminado correctamente.', 'success');
-        } catch (err) {
-          console.error('Error eliminando pesaje:', err);
-          showToast(err instanceof Error ? err.message : 'No se pudo eliminar el pesaje.', 'error');
-        } finally {
-          setLoading(false);
-          setConfirmDelete(null);
+    let active = true;
+    Promise.all([
+      getProduccionTarimasAction(),
+      getMermasAlmacenAction(),
+      getKilosEmbarcadosPorLoteAction(),
+    ])
+      .then(([tarimasData, mermasData, embarquesData]) => {
+        if (active) {
+          setTarimas(tarimasData);
+          setMermas(mermasData);
+          setKilosEmbarcadosPorLote(embarquesData);
         }
-      }
-    );
-  };
+      })
+      .catch((loadError: unknown) => {
+        if (active) {
+          setError(loadError instanceof Error ? loadError.message : "No se pudo cargar producción.");
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
-  // Mapa de número por operador (conteo incremental por empleado)
-  const numeroPorOperador = useMemo(() => {
-    const map = new Map<string, number>();
-    const counts = new Map<string, number>();
-    // Iterar de más antiguo a más nuevo para contar secuencialmente
-    [...registros].reverse().forEach(r => {
-      const nombre = r.nombre || 'Sin nombre';
-      const c = (counts.get(nombre) || 0) + 1;
-      counts.set(nombre, c);
-      map.set(r.id, c);
-    });
-    return map;
-  }, [registros]);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const kilosEntrada = useMemo(
+    () => tarimas.reduce((total, tarima) => total + tarima.cantidad_kg, 0),
+    [tarimas]
+  );
+  const lotesEnProduccion = useMemo(
+    () => new Set(tarimas.map((tarima) => tarima.numero_lote)).size,
+    [tarimas]
+  );
+  const resumenPorLote = useMemo(() => {
+    const resumen = new Map<string, { enviados: number; merma: number; embarcado: number }>();
+    for (const tarima of tarimas) {
+      const actual = resumen.get(tarima.numero_lote) ?? { enviados: 0, merma: 0, embarcado: 0 };
+      actual.enviados += tarima.cantidad_kg;
+      resumen.set(tarima.numero_lote, actual);
+    }
+    for (const registro of mermas) {
+      const actual = resumen.get(registro.numero_lote);
+      if (actual) actual.merma += registro.cantidad_kg;
+    }
+    for (const [lote, actual] of resumen) {
+      actual.embarcado = kilosEmbarcadosPorLote[lote] ?? 0;
+    }
+    return [...resumen.entries()]
+      .map(([lote, cantidades]) => ({
+        lote,
+        ...cantidades,
+        restante: Math.max(0, cantidades.enviados - cantidades.merma - cantidades.embarcado),
+      }))
+      .sort((a, b) => a.lote.localeCompare(b.lote, "es-MX", { numeric: true }));
+  }, [kilosEmbarcadosPorLote, mermas, tarimas]);
+  const kilosMerma = useMemo(
+    () => resumenPorLote.reduce((total, lote) => total + lote.merma, 0),
+    [resumenPorLote]
+  );
+  const kilosRestantes = useMemo(
+    () => resumenPorLote.reduce((total, lote) => total + lote.restante, 0),
+    [resumenPorLote]
+  );
+  const kilosEmbarcados = useMemo(
+    () => resumenPorLote.reduce((total, lote) => total + lote.embarcado, 0),
+    [resumenPorLote]
+  );
 
   return (
-    // Se añade min-h-screen y bg-slate-50 para cubrir toda la página
-    <div className="min-h-screen w-full bg-transparent p-4 sm:p-6 lg:p-8">
-      <div className="mx-auto max-w-7xl">
-        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Panel de Producción</h1>
-            <p className="text-slate-500">Gestión de pesajes y lotes.</p>
+    <main className="min-h-screen bg-transparent">
+      <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
+        <section className="rounded-3xl border border-sky-100 bg-gradient-to-br from-white to-sky-50 p-5 shadow-sm sm:p-7">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-800">Fruta enviada a proceso</p>
+              <h1 className="mt-2 text-3xl font-semibold text-slate-900">Producción</h1>
+              <p className="mt-2 max-w-2xl text-slate-600">
+                Historial de tarimas que salieron del cuarto frío. El saldo por lote descuenta tanto las mermas
+                recibidas en Almacén como los kilos registrados en embarques.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href="/mermas"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-amber-700 px-5 py-3 text-sm font-semibold text-white hover:bg-amber-800"
+              >
+                Registrar merma recibida
+              </Link>
+              <Link
+                href="/embarques"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-emerald-800 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-900"
+              >
+                Ver embarques
+              </Link>
+            </div>
           </div>
-
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-3">
-            <button
-              onClick={manejarCorteTurno}
-              disabled={registros.length === 0 || loading}
-              className="min-h-11 rounded-xl border border-emerald-200 bg-white px-4 py-2.5 font-medium text-emerald-900 hover:bg-emerald-50 disabled:opacity-50"
-            >
-              Hacer Corte
-            </button>
-            <button
-              onClick={() => setIsModalOpen(true)}
-              disabled={loading}
-              className="bg-emerald-600 text-white px-5 py-2.5 rounded-lg font-bold hover:bg-emerald-700 shadow-sm disabled:opacity-60"
-            >
-              Capturar Pesaje
-            </button>
-          </div>
-        </div>
+        </section>
 
         {error && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
             {error}
-          </div>
+          </p>
         )}
 
-        {/* Totales por operador */}
-        <div className="mb-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-          {calcularTotales(registros).map(t => {
-            const registrosOperador = registros.filter(r => normalizeOperatorName(r.nombre || 'Sin nombre') === normalizeOperatorName(t.nombre));
-            return (
-              <div
-                key={t.nombre}
-                onClick={() => abrirHistorialOperador(t.nombre)}
-                className="cursor-pointer p-3 bg-white rounded-lg border shadow-sm flex justify-between items-center gap-3 transition hover:border-emerald-200 hover:shadow-md"
-              >
-                <div>
-                  <div className="text-sm font-medium text-slate-600">{t.nombre}</div>
-                  <div className="text-xs text-slate-400">{t.count} pesajes</div>
-                </div>
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <article className="rounded-2xl border border-white bg-white p-5 shadow-sm">
+            <p className="text-sm text-slate-500">Tarimas enviadas a producción</p>
+            <p className="mt-1 text-2xl font-bold text-slate-900">{loading ? "…" : tarimas.length}</p>
+          </article>
+          <article className="rounded-2xl border border-white bg-white p-5 shadow-sm">
+            <p className="text-sm text-slate-500">Kilos enviados a producción</p>
+            <p className="mt-1 text-2xl font-bold text-sky-900">{loading ? "…" : pesoVisible(kilosEntrada)}</p>
+          </article>
+          <article className="rounded-2xl border border-white bg-white p-5 shadow-sm">
+            <p className="text-sm text-slate-500">Merma pesada en almacén</p>
+            <p className="mt-1 text-2xl font-bold text-amber-800">{loading ? "…" : pesoVisible(kilosMerma)}</p>
+          </article>
+          <article className="rounded-2xl border border-white bg-white p-5 shadow-sm">
+            <p className="text-sm text-slate-500">Kilos enviados en embarques</p>
+            <p className="mt-1 text-2xl font-bold text-sky-800">{loading ? "…" : pesoVisible(kilosEmbarcados)}</p>
+          </article>
+          <article className="rounded-2xl border border-white bg-white p-5 shadow-sm">
+            <p className="text-sm text-slate-500">Saldo disponible en producción</p>
+            <p className="mt-1 text-2xl font-bold text-emerald-800">{loading ? "…" : pesoVisible(kilosRestantes)}</p>
+          </article>
+        </section>
 
-                <div className="flex items-center gap-2">
-                  <div className="text-right">
-                    <div className="text-lg font-bold text-emerald-600">{t.peso.toFixed(2)} KG</div>
-                  </div>
-
-                  {registrosOperador.length > 0 && (
-                    <button
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        const ids = registrosOperador.map(r => r.id);
-                        abrirConfirmacionEliminar(
-                          'Eliminar pesajes',
-                          `¿Deseas eliminar ${ids.length} pesaje${ids.length > 1 ? 's' : ''} de ${t.nombre}?`,
-                          async () => {
-                            try {
-                              setLoading(true);
-                              const responses = await Promise.all(
-                                ids.map(id => fetch(`/api/produccion?id=${encodeURIComponent(id)}`, { method: 'DELETE' }))
-                              );
-
-                              const failed = responses.find(r => !r.ok);
-                              if (failed) {
-                                const json = await failed.json().catch(() => ({}));
-                                throw new Error(json.error || 'No se pudo eliminar el pesaje.');
-                              }
-
-                              await cargarRegistros();
-                              showToast('Pesajes eliminados correctamente.', 'success');
-                            } catch (err) {
-                              console.error('Error eliminando pesajes:', err);
-                              showToast(err instanceof Error ? err.message : 'No se pudo eliminar el pesaje.', 'error');
-                            } finally {
-                              setLoading(false);
-                              setConfirmDelete(null);
-                            }
-                          }
-                        );
-                      }}
-                      aria-label={`Eliminar pesajes de ${t.nombre}`}
-                      disabled={loading}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100 disabled:opacity-50"
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
-                        <path d="M3 6h18" />
-                        <path d="M8 6V4h8v2" />
-                        <path d="M19 6l-1 14H6L5 6" />
-                        <path d="M10 11v6M14 11v6" />
-                      </svg>
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Total global de KG */}
-        <div className="mb-6">
-          <div className="p-3 bg-white rounded-lg border shadow-sm inline-flex items-center gap-4">
-            <div className="text-sm text-slate-500">Total kilos (todos los operadores)</div>
-            <div className="text-xl font-bold text-emerald-600">{calcularTotales(registros).reduce((s, t) => s + t.peso, 0).toFixed(2)} KG</div>
+        <section className="rounded-3xl border border-amber-200 bg-white p-5 shadow-sm sm:p-7">
+          <div className="mb-5">
+            <h2 className="text-xl font-semibold text-slate-900">Saldo por lote</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Los kilos de cada embarque y de las mermas recibidas se descuentan del lote correspondiente.
+            </p>
           </div>
-        </div>
-
-        {registros.length === 0 && (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">
-            No hay pesajes registrados.
-          </div>
-        )}
-
-        {historialOperador && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
-              <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-                <div>
-                  <h3 className="text-lg font-bold text-slate-800">Historial de {historialOperador.nombre}</h3>
-                  <p className="text-xs text-slate-500">Haz clic en un registro para corregir el peso.</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setHistorialOperador(null)}
-                  className="rounded-lg border border-slate-200 px-2 py-1 text-sm text-slate-600"
-                >
-                  Cerrar
-                </button>
-              </div>
-
-              <div className="max-h-[70vh] space-y-3 overflow-y-auto p-4">
-                {historialOperador.entries.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
-                    No hay pesajes para este operador.
-                  </div>
-                ) : (
-                  historialOperador.entries.map((registro) => (
-                    <div key={registro.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                      <div className="flex items-center justify-between gap-3">
-                        <div>
-                          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{registro.fecha}</p>
-                          <p className="text-sm text-slate-600">Lote: {registro.lote || 'Sin especificar'}</p>
-                        </div>
-                        <span className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-700">
-                          {Number(registro.peso).toFixed(2)} KG
-                        </span>
-                      </div>
-
-                      <div className="mt-3 flex items-center gap-2">
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={pesoEditado[registro.id] ?? String(registro.peso)}
-                          onChange={(event) =>
-                            setPesoEditado((prev) => ({ ...prev, [registro.id]: event.target.value }))
-                          }
-                          className="w-28 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800 outline-none focus:border-emerald-500"
-                        />
-                        <span className="text-sm text-slate-500">kg</span>
-                        <button
-                          type="button"
-                          onClick={() => guardarPesoDesdeHistorial(registro)}
-                          className="ml-auto rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"
-                        >
-                          Guardar
-                        </button>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
+          {loading ? (
+            <p className="rounded-2xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">Calculando saldos...</p>
+          ) : resumenPorLote.length === 0 ? (
+            <p className="rounded-2xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
+              Aún no hay lotes enviados a producción.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                <thead className="bg-slate-50">
+                  <tr>
+                    <th className="px-4 py-3 font-medium text-slate-600">Lote</th>
+                    <th className="px-4 py-3 font-medium text-slate-600">Kilos enviados</th>
+                    <th className="px-4 py-3 font-medium text-slate-600">Merma recibida</th>
+                    <th className="px-4 py-3 font-medium text-slate-600">En embarques</th>
+                    <th className="px-4 py-3 font-medium text-slate-600">Saldo en producción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {resumenPorLote.map((registro) => (
+                    <tr key={registro.lote} className="hover:bg-slate-50">
+                      <td className="px-4 py-4 font-semibold text-slate-900">{registro.lote}</td>
+                      <td className="px-4 py-4 text-slate-700">{pesoVisible(registro.enviados)}</td>
+                      <td className="px-4 py-4 text-amber-800">{pesoVisible(registro.merma)}</td>
+                      <td className="px-4 py-4 text-sky-800">{pesoVisible(registro.embarcado)}</td>
+                      <td className="px-4 py-4 font-semibold text-emerald-800">{pesoVisible(registro.restante)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
+          )}
+          <p className="mt-3 text-xs text-slate-500">
+            {loading ? "" : `${lotesEnProduccion} ${lotesEnProduccion === 1 ? "lote" : "lotes"} en producción.`}
+          </p>
+        </section>
+
+        <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+          <div className="mb-5">
+            <h2 className="text-xl font-semibold text-slate-900">Tarimas enviadas</h2>
+            <p className="mt-1 text-sm text-slate-500">Se agregan al registrar “Salida a producción” en Cuarto frío.</p>
           </div>
-        )}
 
-        {confirmDelete?.open && (
-          <div className="fixed inset-x-0 top-4 z-50 flex justify-center px-3 sm:px-4">
-            <div className="w-full max-w-[92vw] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_18px_45px_rgba(15,23,42,0.18)] sm:max-w-md">
-              <div className="bg-linear-to-r from-red-50 to-rose-50 px-4 pb-3 pt-4 sm:px-5">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-600 ring-6 ring-red-50">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
-                      <path d="M12 9v4" />
-                      <path d="M12 17h.01" />
-                      <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
-                    </svg>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h3 className="text-base font-bold text-slate-800">{confirmDelete.title}</h3>
-                    <p className="mt-1 text-sm leading-5 text-slate-600">{confirmDelete.message}</p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-col-reverse gap-2 bg-white px-4 py-3 sm:flex-row sm:justify-end sm:px-5">
-                <button
-                  onClick={() => setConfirmDelete(null)}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
-                >
-                  Cancelar
-                </button>
-                <button
-                  onClick={() => {
-                    if (confirmDelete.onConfirm) {
-                      confirmDelete.onConfirm();
-                    }
-                  }}
-                  className="rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-red-200 transition hover:bg-red-700"
-                >
-                  Eliminar
-                </button>
-              </div>
+          {loading ? (
+            <p className="rounded-2xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
+              Cargando historial...
+            </p>
+          ) : tarimas.length === 0 ? (
+            <p className="rounded-2xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
+              Todavía no hay tarimas enviadas a producción.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                <thead className="bg-slate-50">
+                  <tr>
+                    <th className="px-4 py-3 font-medium text-slate-600">Lote</th>
+                    <th className="px-4 py-3 font-medium text-slate-600">Tarima</th>
+                    <th className="px-4 py-3 font-medium text-slate-600">Fecha de recepción</th>
+                    <th className="px-4 py-3 font-medium text-slate-600">Fecha de salida a producción</th>
+                    <th className="px-4 py-3 font-medium text-slate-600">Peso</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {tarimas.map((tarima) => (
+                    <tr key={tarima.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-4 font-semibold text-slate-900">{tarima.numero_lote}</td>
+                      <td className="px-4 py-4 text-slate-700">{tarima.numero_tarima}</td>
+                      <td className="px-4 py-4 text-slate-600">{fechaRecepcionVisible(tarima.fecha_recepcion)}</td>
+                      <td className="px-4 py-4 text-slate-600">{fechaHoraVisible(tarima.salida_cuarto_frio_at)}</td>
+                      <td className="px-4 py-4 text-slate-600">{pesoVisible(tarima.cantidad_kg)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </div>
-        )}
-
-        <ModalProduccion 
-          isOpen={isModalOpen} 
-          onClose={() => setIsModalOpen(false)} 
-          onGuardarPesaje={agregarRegistro}
-          onEditarPesaje={editarRegistro}
-          historialRegistros={registros}
-          siguienteNumero={siguienteNumeroPesaje}
-          existingNames={Array.from(new Set(registros.map(r => r.nombre).filter(Boolean)))}
-          empleadosDisponibles={empleadosProduccion.map((usuario) => ({
-            id: usuario.id,
-            nombre: usuario.nombre || 'Sin nombre',
-            numero_empleado: usuario.numero_empleado || '',
-          }))}
-        />
-      </div>  
-    </div>
+          )}
+        </section>
+      </div>
+    </main>
   );
 }

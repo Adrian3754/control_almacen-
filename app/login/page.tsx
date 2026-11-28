@@ -3,7 +3,12 @@
 import { useState, useEffect } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { clearEmployeeSession, getEmployeeSession, saveEmployeeSession } from "@/lib/employeeSession";
+import {
+  clearEmployeeSession,
+  EMPLOYEE_SESSION_DURATION_MS,
+  getEmployeeSession,
+  saveEmployeeSession,
+} from "@/lib/employeeSession";
 import { validateEmpleadoLoginAction } from "@/components/actions/auth.actions";
 
 export default function LoginPage() {
@@ -15,6 +20,12 @@ export default function LoginPage() {
   useEffect(() => {
     const current = getEmployeeSession();
     if (!current) return;
+
+    const sessionExpiresAt = Date.parse(current.loggedAt) + EMPLOYEE_SESSION_DURATION_MS;
+    if (!Number.isFinite(sessionExpiresAt) || sessionExpiresAt <= Date.now()) {
+      clearEmployeeSession();
+      return;
+    }
 
     let active = true;
     validateEmpleadoLoginAction(current.numero_empleado)

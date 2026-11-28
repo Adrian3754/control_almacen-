@@ -1,38 +1,54 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  getRegistrosCorteAction,
-  type RegistroCorte,
-} from "@/components/actions/cortes.actions";
+  getMermasAlmacenAction,
+  registrarMermaAlmacenAction,
+  type CategoriaMermaAlmacen,
+  type MermaAlmacen,
+} from "@/components/actions/produccion-fruta.actions";
 
-function displayDate(value: string) {
-  return new Date(`${value}T00:00:00`).toLocaleDateString("es-MX", {
+const categoriasMermaAlmacen: CategoriaMermaAlmacen[] = [
+  "Caída de mesa",
+  "Para deshidratado",
+  "Verde/sin color",
+  "Cáscara",
+];
+
+function pesoVisible(value: number) {
+  return `${value.toLocaleString("es-MX", { maximumFractionDigits: 3 })} kg`;
+}
+
+function fechaVisible(value: string) {
+  return new Date(value).toLocaleString("es-MX", {
     day: "2-digit",
     month: "short",
     year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
   });
 }
 
-function formatKilos(value: number) {
-  return new Intl.NumberFormat("es-MX", { maximumFractionDigits: 3 }).format(value);
-}
-
-export default function MermaChartPage() {
-  const [registros, setRegistros] = useState<RegistroCorte[]>([]);
+export default function MermasAlmacenPage() {
+  const [registros, setRegistros] = useState<MermaAlmacen[]>([]);
+  const [numeroLote, setNumeroLote] = useState("");
+  const [tipo, setTipo] = useState<CategoriaMermaAlmacen | "">("");
+  const [peso, setPeso] = useState("");
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
   useEffect(() => {
     let active = true;
-
-    getRegistrosCorteAction()
+    getMermasAlmacenAction()
       .then((data) => {
         if (active) setRegistros(data);
       })
       .catch((loadError: unknown) => {
         if (active) {
-          setError(loadError instanceof Error ? loadError.message : "No se pudo cargar el historial de recepciones.");
+          setError(loadError instanceof Error ? loadError.message : "No se pudo cargar el historial de mermas.");
         }
       })
       .finally(() => {
@@ -44,117 +60,207 @@ export default function MermaChartPage() {
     };
   }, []);
 
-  const chartRegistros = useMemo(
-    () => registros.slice(0, 30).reverse(),
+  const totalesPorCategoria = useMemo(
+    () => categoriasMermaAlmacen.map((categoria) => ({
+      categoria,
+      kilos: registros
+        .filter((registro) => registro.tipo === categoria)
+        .reduce((total, registro) => total + registro.cantidad_kg, 0),
+    })),
     [registros]
   );
-  const maxMerma = useMemo(
-    () => Math.max(...chartRegistros.map((registro) => registro.merma_5_kg), 0),
-    [chartRegistros]
-  );
-  const totalMermaMostrada = useMemo(
-    () => chartRegistros.reduce((total, registro) => total + registro.merma_5_kg, 0),
-    [chartRegistros]
-  );
-  const totalMermaHistorial = useMemo(
-    () => registros.reduce((total, registro) => total + registro.merma_5_kg, 0),
+  const kilosTotales = useMemo(
+    () => registros.reduce((total, registro) => total + registro.cantidad_kg, 0),
     [registros]
   );
+
+  async function guardar(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!tipo) {
+      setError("Selecciona qué tipo de merma se recibió.");
+      return;
+    }
+
+    setSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      const registro = await registrarMermaAlmacenAction({
+        numeroLote,
+        tipo,
+        cantidadKg: Number(peso),
+      });
+      setRegistros((current) => [registro, ...current]);
+      setPeso("");
+      setSuccess(`Se registraron ${pesoVisible(registro.cantidad_kg)} de ${registro.tipo} para el lote ${registro.numero_lote}.`);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "No se pudo guardar el peso de la merma.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <main className="min-h-screen bg-transparent">
-      <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
-        <section className="rounded-3xl border border-amber-100 bg-gradient-to-br from-white to-amber-50/70 p-5 shadow-sm sm:p-7">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-800">
-            M. López · Recepción de fruta
+      <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
+        <section className="rounded-3xl border border-amber-100 bg-gradient-to-br from-white to-amber-50 p-5 shadow-sm sm:p-7">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-800">Recepción y pesaje en almacén</p>
+              <h1 className="mt-2 text-3xl font-semibold text-slate-900">Mermas</h1>
+              <p className="mt-2 max-w-3xl text-slate-600">
+                Registra lo que llega en jabas desde producción usando el lote del papelito. Cada categoría y pesaje
+                queda como un registro separado, con fecha y responsable de recepción.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href="/produccion"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Ver producción
+              </Link>
+              <Link
+                href="/merma-recepcion"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-amber-200 bg-white px-5 py-3 text-sm font-semibold text-amber-900 hover:bg-amber-50"
+              >
+                Merma de recepción (5%)
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        {error && (
+          <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            {error}
           </p>
-          <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            Gráfica de mermas
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm text-slate-600">
-            Consulta el 5% de merma calculada para cada recepción según su peso de campo.
-            La gráfica se actualiza al registrar o editar recepciones.
+        )}
+        {success && (
+          <p role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            {success}
+          </p>
+        )}
+
+        <section className="rounded-3xl border border-amber-200 bg-white p-5 shadow-sm sm:p-7">
+          <div className="mb-5">
+            <h2 className="text-xl font-semibold text-slate-900">Registrar pesaje recibido</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Anota el lote del papel, selecciona el material y captura el peso que marque la báscula.
+            </p>
+          </div>
+
+          <form onSubmit={guardar} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.2fr_1fr_auto] lg:items-end">
+            <label className="block text-sm font-medium text-slate-700">
+              Lote del papelito
+              <input
+                type="text"
+                required
+                maxLength={80}
+                value={numeroLote}
+                onChange={(event) => setNumeroLote(event.target.value)}
+                placeholder="Ej. YA0085"
+                className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-slate-900 outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-100"
+              />
+            </label>
+
+            <label className="block text-sm font-medium text-slate-700">
+              ¿Qué se recibió?
+              <select
+                required
+                value={tipo}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setTipo(categoriasMermaAlmacen.find((categoria) => categoria === value) ?? "");
+                }}
+                className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-100"
+              >
+                <option value="" disabled>Selecciona una categoría</option>
+                {categoriasMermaAlmacen.map((categoria) => (
+                  <option key={categoria} value={categoria}>{categoria}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block text-sm font-medium text-slate-700">
+              Peso recibido (kg)
+              <input
+                type="number"
+                required
+                min="0.001"
+                max="99999999999.999"
+                step="0.001"
+                value={peso}
+                onChange={(event) => setPeso(event.target.value)}
+                placeholder="0.000"
+                className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-slate-900 outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-100"
+              />
+            </label>
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="min-h-11 rounded-xl bg-amber-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {saving ? "Guardando..." : "Guardar pesaje"}
+            </button>
+          </form>
+          <p className="mt-4 text-xs text-slate-500">
+            Se guardará la fecha y el usuario que inició sesión. Si el mismo lote trae varios tipos, registra cada uno por separado.
           </p>
         </section>
 
-        {error ? (
-          <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-            {error}
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <article className="rounded-2xl border border-white bg-white p-5 shadow-sm">
+            <p className="text-sm text-slate-500">Total registrado</p>
+            <p className="mt-1 text-2xl font-bold text-slate-900">{loading ? "…" : pesoVisible(kilosTotales)}</p>
+          </article>
+          {totalesPorCategoria.map(({ categoria, kilos }) => (
+            <article key={categoria} className="rounded-2xl border border-white bg-white p-5 shadow-sm">
+              <p className="text-sm text-slate-500">{categoria}</p>
+              <p className="mt-1 text-2xl font-bold text-amber-800">{loading ? "…" : pesoVisible(kilos)}</p>
+            </article>
+          ))}
+        </section>
+
+        <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+          <div className="mb-5">
+            <h2 className="text-xl font-semibold text-slate-900">Historial de pesajes</h2>
+            <p className="mt-1 text-sm text-slate-500">Se conserva cada recepción por separado para consultar lote, categoría, peso y responsable.</p>
           </div>
-        ) : null}
 
-        {loading ? (
-          <section className="rounded-3xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 shadow-sm">
-            Cargando historial de recepciones...
-          </section>
-        ) : error ? null : registros.length === 0 ? (
-          <section className="rounded-3xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 shadow-sm">
-            Todavía no hay recepciones registradas para mostrar.
-          </section>
-        ) : (
-          <>
-            <section className="grid gap-4 sm:grid-cols-3">
-              <article className="rounded-2xl border border-white bg-white p-5 shadow-sm">
-                <p className="text-sm text-slate-500">Recepciones en historial</p>
-                <p className="mt-1 text-2xl font-bold text-slate-900">{registros.length}</p>
-              </article>
-              <article className="rounded-2xl border border-white bg-white p-5 shadow-sm">
-                <p className="text-sm text-slate-500">Merma total del historial</p>
-                <p className="mt-1 text-2xl font-bold text-amber-800">{formatKilos(totalMermaHistorial)} kg</p>
-              </article>
-              <article className="rounded-2xl border border-white bg-white p-5 shadow-sm">
-                <p className="text-sm text-slate-500">Merma en las últimas {chartRegistros.length}</p>
-                <p className="mt-1 text-2xl font-bold text-amber-800">{formatKilos(totalMermaMostrada)} kg</p>
-              </article>
-            </section>
-
-            <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-              <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900">Merma calculada (5%) por recepción</h2>
-                  <p className="mt-1 text-sm text-slate-500">
-                    Cada barra muestra el 5% del peso de campo. Desliza horizontalmente para consultar todos los registros mostrados.
-                  </p>
-                </div>
-                <p className="text-sm font-semibold text-amber-900">Cantidad en kilogramos (kg)</p>
-              </div>
-
-              <div className="overflow-x-auto pb-2">
-                <div
-                  role="img"
-                  aria-label={`Gráfica de merma calculada al 5% para las últimas ${chartRegistros.length} recepciones`}
-                  className="flex h-72 min-w-[720px] items-end gap-3 border-b border-slate-300 px-2"
-                >
-                  {chartRegistros.map((registro) => {
-                    const barHeight = maxMerma > 0
-                      ? Math.max((registro.merma_5_kg / maxMerma) * 100, 2)
-                      : 0;
-
-                    return (
-                      <div
-                        key={registro.id}
-                        title={`Registro No. ${registro.numero_registro} · ${displayDate(registro.fecha)} · ${formatKilos(registro.merma_5_kg)} kg`}
-                        className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2"
-                      >
-                        <span className="whitespace-nowrap text-xs font-semibold text-amber-900">
-                          {formatKilos(registro.merma_5_kg)}
-                        </span>
-                        <div className="flex h-48 w-full items-end justify-center">
-                          <div
-                            className="w-full max-w-10 rounded-t-md bg-gradient-to-t from-amber-600 to-yellow-400 transition-all"
-                            style={{ height: `${barHeight}%` }}
-                          />
-                        </div>
-                        <span className="text-xs font-semibold text-slate-700">#{registro.numero_registro}</span>
-                        <span className="whitespace-nowrap text-[10px] text-slate-500">{displayDate(registro.fecha)}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </section>
-          </>
-        )}
+          {loading ? (
+            <p className="rounded-2xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">Cargando historial...</p>
+          ) : registros.length === 0 ? (
+            <p className="rounded-2xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
+              Aún no hay pesajes de merma registrados.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                <thead className="bg-slate-50">
+                  <tr>
+                    <th className="px-4 py-3 font-medium text-slate-600">Fecha de recepción</th>
+                    <th className="px-4 py-3 font-medium text-slate-600">Lote</th>
+                    <th className="px-4 py-3 font-medium text-slate-600">Categoría</th>
+                    <th className="px-4 py-3 font-medium text-slate-600">Peso</th>
+                    <th className="px-4 py-3 font-medium text-slate-600">Recibió</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {registros.map((registro) => (
+                    <tr key={registro.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-4 whitespace-nowrap text-slate-600">{fechaVisible(registro.created_at)}</td>
+                      <td className="px-4 py-4 font-semibold text-slate-900">{registro.numero_lote}</td>
+                      <td className="px-4 py-4 text-slate-700">{registro.tipo}</td>
+                      <td className="px-4 py-4 font-semibold text-slate-900">{pesoVisible(registro.cantidad_kg)}</td>
+                      <td className="px-4 py-4 text-slate-600">{registro.registrado_por}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       </div>
     </main>
   );

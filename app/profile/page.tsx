@@ -4,6 +4,7 @@ import Image from "next/image";
 import { ChangeEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getEmployeeSession, saveEmployeeSession, clearEmployeeSession } from "@/lib/employeeSession";
+import { clearEmployeeSessionAction } from "@/components/actions/auth.actions";
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -48,9 +49,14 @@ export default function ProfilePage() {
     setMessage("Perfil actualizado correctamente.");
   };
 
-  const handleLogout = () => {
-    clearEmployeeSession();
-    router.push("/login");
+  const handleLogout = async () => {
+    try {
+      await clearEmployeeSessionAction();
+      clearEmployeeSession();
+      router.replace("/");
+    } catch (error: unknown) {
+      setMessage(error instanceof Error ? error.message : "No se pudo cerrar la sesión.");
+    }
   };
 
   if (!session) {

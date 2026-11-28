@@ -161,12 +161,20 @@ export default function CuartoFrioPage() {
                 Revisa cuántas tarimas hay, identifica su lote y registra cada cambio de ubicación.
               </p>
             </div>
-            <Link
-              href="/sorteo"
-              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-emerald-800 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-900"
-            >
-              Registrar tarima
-            </Link>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href="/produccion"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-sky-200 bg-white px-5 py-3 text-sm font-semibold text-sky-900 hover:bg-sky-50"
+              >
+                Historial de producción
+              </Link>
+              <Link
+                href="/sorteo"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-emerald-800 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-900"
+              >
+                Registrar tarima
+              </Link>
+            </div>
           </div>
         </section>
 

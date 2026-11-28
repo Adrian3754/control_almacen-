@@ -55,7 +55,7 @@ export default function Header() {
     clearEmployeeSession();
     setSession(null);
     setUserMenuOpen(false);
-    router.push("/login");
+    router.replace("/");
   };
 
   const isAdmin = Number(session?.nivel_jerarquia) === 1;
