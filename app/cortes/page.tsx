@@ -7,7 +7,8 @@ import {
   crearRegistroCorteAction,
   eliminarRegistroCorteAction,
   getProveedoresFrutaAction,
-  getRegistrosCorteAction,
+  getRegistrosCortePaginadosAction,
+  getTotalImporteRegistrosCorteAction,
   type ProveedorFruta,
   type RegistroCorte,
   type RegistroCorteInput,
@@ -65,45 +66,105 @@ export default function CortesPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [nombreProveedor, setNombreProveedor] = useState("");
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [proveedorFilter, setProveedorFilter] = useState("");
+  const [showProviderFilter, setShowProviderFilter] = useState(false);
+  const [page, setPage] = useState(1);
+  const [totalRegistros, setTotalRegistros] = useState(0);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [loadedQueryKey, setLoadedQueryKey] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [totalImporte, setTotalImporte] = useState(0);
+  const [loadedImporteQueryKey, setLoadedImporteQueryKey] = useState("");
+  const [importeError, setImporteError] = useState("");
   const [saving, setSaving] = useState(false);
   const [savingProveedor, setSavingProveedor] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const pageRequestKey = JSON.stringify([page, debouncedSearch, proveedorFilter, refreshKey]);
+  const importeRequestKey = JSON.stringify([debouncedSearch, proveedorFilter, refreshKey]);
+  const loading = loadedQueryKey !== pageRequestKey;
+  const importeLoading = loadedImporteQueryKey !== importeRequestKey;
 
   useEffect(() => {
     let mounted = true;
 
-    async function loadInitialData() {
-      const errors: string[] = [];
-      try {
-        const cortes = await getRegistrosCorteAction();
-        if (mounted) setRegistros(cortes);
-      } catch (loadError: unknown) {
-        console.error("No se pudieron cargar los cortes:", loadError);
-        errors.push(loadError instanceof Error ? loadError.message : "No se pudieron cargar los cortes.");
-      }
-
-      try {
-        const listaProveedores = await getProveedoresFrutaAction();
+    getProveedoresFrutaAction()
+      .then((listaProveedores) => {
         if (mounted) setProveedores(listaProveedores);
-      } catch (loadError: unknown) {
+      })
+      .catch((loadError: unknown) => {
         console.error("No se pudieron cargar los proveedores:", loadError);
-        errors.push(loadError instanceof Error ? loadError.message : "No se pudieron cargar los proveedores.");
-      }
-
-      if (mounted) {
-        setError(errors.join(" "));
-        setLoading(false);
-      }
-    }
-
-    void loadInitialData();
+        if (mounted) {
+          setError(loadError instanceof Error ? loadError.message : "No se pudieron cargar los proveedores.");
+        }
+      });
 
     return () => {
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    let mounted = true;
+
+    getRegistrosCortePaginadosAction(page, debouncedSearch, proveedorFilter)
+      .then(({ registros: cortes, totalRegistros: total }) => {
+        if (!mounted) return;
+        const lastPage = Math.max(1, Math.ceil(total / 50));
+        if (page > lastPage) {
+          setTotalRegistros(total);
+          setPage(lastPage);
+          return;
+        }
+        setRegistros(cortes);
+        setTotalRegistros(total);
+        setLoadError("");
+        setLoadedQueryKey(pageRequestKey);
+      })
+      .catch((loadError: unknown) => {
+        console.error("No se pudieron cargar las recepciones:", loadError);
+        if (mounted) {
+          setRegistros([]);
+          setTotalRegistros(0);
+          setLoadError(loadError instanceof Error ? loadError.message : "No se pudieron cargar las recepciones.");
+          setLoadedQueryKey(pageRequestKey);
+        }
+      })
+
+    return () => {
+      mounted = false;
+    };
+  }, [page, debouncedSearch, proveedorFilter, refreshKey, pageRequestKey]);
+
+  useEffect(() => {
+    let mounted = true;
+
+    getTotalImporteRegistrosCorteAction(debouncedSearch, proveedorFilter)
+      .then((importe) => {
+        if (!mounted) return;
+        setTotalImporte(importe);
+        setImporteError("");
+        setLoadedImporteQueryKey(importeRequestKey);
+      })
+      .catch((loadError: unknown) => {
+        console.error("No se pudo consultar el importe total:", loadError);
+        if (mounted) {
+          setTotalImporte(0);
+          setImporteError(loadError instanceof Error ? loadError.message : "No se pudo consultar el importe total.");
+          setLoadedImporteQueryKey(importeRequestKey);
+        }
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [debouncedSearch, proveedorFilter, refreshKey, importeRequestKey]);
 
   const mermaKg = useMemo(
     () => Math.round((Number(form.peso_kg || 0) * 0.05 + Number.EPSILON) * 1000) / 1000,
@@ -121,36 +182,19 @@ export default function CortesPage() {
     () => Math.round(((Number(form.peso_real_kg || 0) - Number(form.peso_kg || 0)) + Number.EPSILON) * 1000) / 1000,
     [form.peso_kg, form.peso_real_kg]
   );
+  const tienePesosComparables = form.peso_kg > 0 && form.peso_real_kg > 0;
+  const anchoDiferencia = tienePesosComparables
+    ? Math.min((Math.abs(diferenciaKg) / Math.max(form.peso_kg, form.peso_real_kg)) * 100, 100)
+    : 0;
   const cantidadTotal = useMemo(
     () => Math.round((pesoDespuesMerma * Number(form.precio_unitario_kg || 0) + Number.EPSILON) * 100) / 100,
     [pesoDespuesMerma, form.precio_unitario_kg]
   );
 
-  const filteredRegistros = useMemo(() => {
-    const term = search.trim().toLocaleLowerCase("es-MX");
-    if (!term) return registros;
-
-    return registros.filter((registro) =>
-      [
-        String(registro.numero_registro),
-        registro.lugar_origen,
-        registro.proveedor_nombre,
-        String(registro.numero_lotes),
-        registro.factura_flete ?? "",
-        registro.factura_ruta ?? "",
-      ].some((value) => value.toLocaleLowerCase("es-MX").includes(term))
-    );
-  }, [registros, search]);
-
   const totalKg = useMemo(
     () => registros.reduce((total, registro) => total + registro.peso_kg, 0),
     [registros]
   );
-  const totalPagado = useMemo(
-    () => registros.reduce((total, registro) => total + registro.cantidad_total, 0),
-    [registros]
-  );
-
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
@@ -166,7 +210,8 @@ export default function CortesPage() {
       setForm(emptyForm());
       setEditingId(null);
       setSuccess(editingId ? "Recepción actualizada correctamente." : "Recepción de fruta guardada correctamente.");
-      setRegistros(await getRegistrosCorteAction());
+      setPage(1);
+      setRefreshKey((current) => current + 1);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "No se pudo guardar la recepción.");
     } finally {
@@ -213,7 +258,7 @@ export default function CortesPage() {
     setSuccess("");
     try {
       await eliminarRegistroCorteAction(registro.id);
-      setRegistros(await getRegistrosCorteAction());
+      setRefreshKey((current) => current + 1);
       setSuccess(`Recepción No. ${registro.numero_registro} eliminada correctamente.`);
       if (editingId === registro.id) handleCancelEdit();
     } catch (deleteError) {
@@ -272,16 +317,22 @@ export default function CortesPage() {
             </div>
             <div className="grid grid-cols-2 gap-3 sm:min-w-72">
               <div className="rounded-2xl border border-white bg-white/90 p-4 shadow-xs">
-                <p className="text-xs font-medium text-slate-500">Recepciones</p>
-                <p className="mt-1 text-2xl font-bold text-emerald-900">{registros.length}</p>
+                <p className="text-xs font-medium text-slate-500">Recepciones encontradas</p>
+                <p className="mt-1 text-2xl font-bold text-emerald-900">{totalRegistros}</p>
               </div>
               <div className="rounded-2xl border border-white bg-white/90 p-4 shadow-xs">
-                <p className="text-xs font-medium text-slate-500">Peso de campo</p>
+                <p className="text-xs font-medium text-slate-500">Peso de esta página</p>
                 <p className="mt-1 text-xl font-bold text-amber-700">{number(totalKg)} kg</p>
               </div>
               <div className="col-span-2 rounded-2xl border border-white bg-white/90 p-4 shadow-xs">
-                <p className="text-xs font-medium text-slate-500">Importe total calculado</p>
-                <p className="mt-1 text-xl font-bold text-emerald-900">{money(totalPagado)}</p>
+                <p className="text-xs font-medium text-slate-500">Importe total consultado</p>
+                <p className="mt-1 text-xl font-bold text-emerald-900">
+                  {importeLoading ? "Consultando..." : importeError ? "No disponible" : money(totalImporte)}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Suma en la base de datos de todos los resultados que coinciden con la búsqueda y el filtro.
+                </p>
+                {importeError && <p role="alert" className="mt-2 text-xs text-red-700">{importeError}</p>}
               </div>
             </div>
           </div>
@@ -357,10 +408,78 @@ export default function CortesPage() {
               Ingreso real / peso real (kg) *
               <input required type="number" min="0" step="0.001" value={form.peso_real_kg || ""} onChange={(event) => updateForm("peso_real_kg", Number(event.target.value))} placeholder="0.000" className={inputClass} />
             </label>
-            <div className={`rounded-xl border p-3 ${diferenciaKg < 0 ? "border-red-200 bg-red-50" : "border-slate-200 bg-slate-50"}`}>
+            <div className={`rounded-xl border p-3 ${
+              !tienePesosComparables
+                ? "border-slate-200 bg-slate-50"
+                : diferenciaKg > 0
+                  ? "border-emerald-200 bg-emerald-50"
+                  : diferenciaKg < 0
+                    ? "border-red-200 bg-red-50"
+                    : "border-slate-200 bg-slate-50"
+            }`}>
               <p className="text-xs font-medium text-slate-700">Diferencia (calculada)</p>
-              <p className="mt-1 text-lg font-bold text-slate-950">{number(diferenciaKg)} kg</p>
+              <p className={`mt-1 text-lg font-bold ${
+                !tienePesosComparables
+                  ? "text-slate-500"
+                  : diferenciaKg > 0
+                    ? "text-emerald-800"
+                    : diferenciaKg < 0
+                      ? "text-red-800"
+                      : "text-slate-800"
+              }`}>
+                {tienePesosComparables
+                  ? `${diferenciaKg > 0 ? "+" : diferenciaKg < 0 ? "−" : ""}${number(Math.abs(diferenciaKg))} kg`
+                  : "Pendiente"}
+              </p>
               <p className="text-xs text-slate-600">Peso real − peso de campo</p>
+              {tienePesosComparables ? (
+                <p className={`mt-1 text-xs font-semibold ${
+                  diferenciaKg > 0
+                    ? "text-emerald-800"
+                    : diferenciaKg < 0
+                      ? "text-red-800"
+                      : "text-slate-700"
+                }`}>
+                  {diferenciaKg > 0 ? "Peso a favor" : diferenciaKg < 0 ? "Peso faltante" : "Sin diferencia"}
+                </p>
+              ) : (
+                <p className="mt-1 text-xs text-slate-500">Ingresa ambos pesos para compararlos.</p>
+              )}
+              <div
+                role="img"
+                aria-label={
+                  tienePesosComparables
+                    ? `${diferenciaKg > 0 ? "Peso a favor" : diferenciaKg < 0 ? "Peso faltante" : "Sin diferencia"}: ${number(Math.abs(diferenciaKg))} kg`
+                    : "La gráfica de diferencia aparecerá al ingresar ambos pesos."
+                }
+                className="mt-3"
+              >
+                <div className="flex h-3 items-center">
+                  <div className="flex h-3 w-1/2 justify-end border-r border-slate-400">
+                    {tienePesosComparables && diferenciaKg < 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="h-full rounded-l-full bg-red-500"
+                        style={{ width: `${anchoDiferencia}%` }}
+                      />
+                    )}
+                  </div>
+                  <div className="flex h-3 w-1/2 justify-start">
+                    {tienePesosComparables && diferenciaKg > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="h-full rounded-r-full bg-emerald-500"
+                        style={{ width: `${anchoDiferencia}%` }}
+                      />
+                    )}
+                  </div>
+                </div>
+                <div className="mt-1 flex justify-between text-[10px] font-medium text-slate-500">
+                  <span>Faltante</span>
+                  <span>0</span>
+                  <span>A favor</span>
+                </div>
+              </div>
             </div>
 
             <label className={labelClass}>
@@ -426,22 +545,75 @@ export default function CortesPage() {
         </section>
 
         <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-          <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div>
               <h2 className="text-lg font-bold text-slate-900">Historial de recepciones</h2>
-              <p className="mt-1 text-sm text-slate-500">Últimos 500 registros; usa desplazamiento horizontal para ver todas las columnas.</p>
+              <p className="mt-1 text-sm text-slate-500">
+                Se cargan 50 registros por página. Busca por número de lote o proveedor; también puedes filtrar por proveedor.
+              </p>
             </div>
-            <label className="w-full text-sm font-medium text-slate-700 sm:max-w-xs">
-              Buscar por origen, proveedor, lote o factura
-              <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Escribe para filtrar..." className={inputClass} />
-            </label>
+            <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-end lg:max-w-2xl">
+              <label className="w-full text-sm font-medium text-slate-700">
+                Buscar por número de lote o proveedor
+                <input
+                  type="search"
+                  maxLength={80}
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Escribe lote o proveedor..."
+                  className={inputClass}
+                />
+              </label>
+              <button
+                type="button"
+                aria-expanded={showProviderFilter}
+                aria-controls="provider-filter-controls"
+                onClick={() => setShowProviderFilter((current) => !current)}
+                className="min-h-11 shrink-0 rounded-xl border border-emerald-200 bg-white px-4 py-2 text-sm font-semibold text-emerald-900 hover:bg-emerald-50"
+              >
+                {showProviderFilter ? "Ocultar filtros" : "Filtros"}
+                {proveedorFilter ? " (1)" : ""}
+              </button>
+            </div>
           </div>
+
+          {showProviderFilter && (
+            <div id="provider-filter-controls" className="mb-5 max-w-sm">
+              <label className={labelClass}>
+                Filtrar por proveedor
+                <select
+                  value={proveedorFilter}
+                  onChange={(event) => {
+                    setProveedorFilter(event.target.value);
+                    setPage(1);
+                  }}
+                  className={inputClass}
+                >
+                  <option value="">Todos los proveedores</option>
+                  {proveedores.map((proveedor) => (
+                    <option key={proveedor.id} value={proveedor.id}>{proveedor.nombre}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+
+          {loadError && (
+            <p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+              {loadError}
+            </p>
+          )}
 
           {loading ? (
             <p className="rounded-2xl bg-slate-50 px-4 py-10 text-center text-sm text-slate-500">Cargando registros...</p>
-          ) : filteredRegistros.length === 0 ? (
+          ) : registros.length === 0 ? (
             <p className="rounded-2xl bg-slate-50 px-4 py-10 text-center text-sm text-slate-500">
-              {search ? "No hay recepciones que coincidan con la búsqueda." : "Todavía no hay recepciones registradas."}
+              {search.trim() || proveedorFilter
+                ? "No hay recepciones que coincidan con la búsqueda o el filtro."
+                : "Todavía no hay recepciones registradas."}
             </p>
           ) : (
             <>
@@ -455,7 +627,7 @@ export default function CortesPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredRegistros.map((registro) => (
+                    {registros.map((registro) => (
                       <tr key={registro.id} className="align-top hover:bg-emerald-50/40">
                         <td className="whitespace-nowrap px-3 py-3 font-semibold text-emerald-900">{registro.numero_registro}</td>
                         <td className="whitespace-nowrap px-3 py-3">{displayDate(registro.fecha)}</td>
@@ -490,7 +662,7 @@ export default function CortesPage() {
                 </table>
               </div>
               <div className="space-y-3 md:hidden">
-                {filteredRegistros.map((registro) => (
+                {registros.map((registro) => (
                   <article key={registro.id} className="rounded-2xl border border-slate-200 p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
@@ -524,6 +696,35 @@ export default function CortesPage() {
                 ))}
               </div>
             </>
+          )}
+
+          {totalRegistros > 0 && (
+            <div className="mt-5 flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-slate-600">
+                Mostrando {(page - 1) * 50 + 1}–{Math.min(page * 50, totalRegistros)} de {totalRegistros} recepciones
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={loading || page <= 1}
+                  onClick={() => setPage((current) => Math.max(1, current - 1))}
+                  className="min-h-10 rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Anterior
+                </button>
+                <span className="px-2 text-sm font-medium text-slate-600">
+                  Página {page} de {Math.max(1, Math.ceil(totalRegistros / 50))}
+                </span>
+                <button
+                  type="button"
+                  disabled={loading || page >= Math.ceil(totalRegistros / 50)}
+                  onClick={() => setPage((current) => current + 1)}
+                  className="min-h-10 rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Siguiente
+                </button>
+              </div>
+            </div>
           )}
         </section>
       </div>

@@ -33,6 +33,11 @@ export interface RegistroCorte {
   created_at: string;
 }
 
+export interface RegistrosCortePaginados {
+  registros: RegistroCorte[];
+  totalRegistros: number;
+}
+
 export interface RegistroCorteInput {
   fecha: string;
   lugar_origen: string;
@@ -67,6 +72,9 @@ async function getAuthenticatedEmployee() {
 
   return { supabase, numeroEmpleado: session.numero_empleado };
 }
+
+const registroCorteSelect =
+  "id, numero_registro, fecha, lugar_origen, proveedor_id, costo_flete, factura_flete, fecha_pago_flete, viajes, numero_lotes, peso_kg, merma_5_kg, peso_real_kg, diferencia_kg, precio_unitario_kg, cantidad_total, factura_ruta, fecha_factura_ruta, registrado_por, created_at, proveedores_fruta(nombre)";
 
 function mapRegistro(registro: Record<string, unknown>): RegistroCorte {
   const proveedorRelation = registro.proveedores_fruta;
@@ -106,7 +114,7 @@ export async function getRegistrosCorteAction(): Promise<RegistroCorte[]> {
   const { supabase } = await getAuthenticatedEmployee();
   const { data, error } = await supabase
     .from("registro_cortes")
-    .select("id, numero_registro, fecha, lugar_origen, proveedor_id, costo_flete, factura_flete, fecha_pago_flete, viajes, numero_lotes, peso_kg, merma_5_kg, peso_real_kg, diferencia_kg, precio_unitario_kg, cantidad_total, factura_ruta, fecha_factura_ruta, registrado_por, created_at, proveedores_fruta(nombre)")
+    .select(registroCorteSelect)
     .order("fecha", { ascending: false })
     .order("numero_registro", { ascending: false })
     .limit(500);
@@ -117,6 +125,215 @@ export async function getRegistrosCorteAction(): Promise<RegistroCorte[]> {
   }
 
   return (data ?? []).map((registro) => mapRegistro(registro));
+}
+
+export async function getRegistrosCortePaginadosAction(
+  requestedPage: number,
+  requestedSearch: string,
+  requestedProveedorId: string
+): Promise<RegistrosCortePaginados> {
+  const pageSize = 50;
+  if (!Number.isSafeInteger(requestedPage) || requestedPage < 1) {
+    throw new Error("La página solicitada no es válida.");
+  }
+  if (typeof requestedSearch !== "string" || requestedSearch.trim().length > 80) {
+    throw new Error("La búsqueda debe tener máximo 80 caracteres.");
+  }
+  if (
+    typeof requestedProveedorId !== "string" ||
+    (requestedProveedorId !== "" &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedProveedorId))
+  ) {
+    throw new Error("El proveedor seleccionado no es válido.");
+  }
+
+  const { supabase } = await getAuthenticatedEmployee();
+  const search = requestedSearch.trim();
+  let matchingProviderIds: string[] = [];
+
+  if (search) {
+    const { data: matchingProviders, error: providerSearchError } = await supabase
+      .from("proveedores_fruta")
+      .select("id")
+      .ilike("nombre", `%${search}%`);
+
+    if (providerSearchError) {
+      console.error("Error al buscar proveedores de fruta:", providerSearchError.message);
+      throw new Error("No se pudieron buscar proveedores para el historial.");
+    }
+
+    matchingProviderIds = (matchingProviders ?? []).map((provider) => String(provider.id));
+  }
+
+  const numericSearch = /^\d+$/.test(search) && Number.isSafeInteger(Number(search))
+    ? Number(search)
+    : null;
+  const buildQuery = (includeLotSearch: boolean) => {
+    let query = supabase
+      .from("registro_cortes")
+      .select(registroCorteSelect, { count: "exact" })
+      .order("fecha", { ascending: false })
+      .order("numero_registro", { ascending: false });
+
+    if (requestedProveedorId) query = query.eq("proveedor_id", requestedProveedorId);
+
+    if (search) {
+      const conditions: string[] = [];
+      if (includeLotSearch) {
+        const escapedSearch = search.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+        conditions.push(`lote.ilike."*${escapedSearch}*"`);
+      }
+      if (numericSearch !== null) conditions.push(`numero_lotes.eq.${numericSearch}`);
+      if (matchingProviderIds.length > 0) {
+        conditions.push(`proveedor_id.in.(${matchingProviderIds.join(",")})`);
+      }
+
+      if (conditions.length > 1) {
+        query = query.or(conditions.join(","));
+      } else if (includeLotSearch && conditions.length === 1) {
+        query = query.ilike("lote", `%${search}%`);
+      } else if (numericSearch !== null) {
+        query = query.eq("numero_lotes", numericSearch);
+      } else if (matchingProviderIds.length > 0) {
+        query = query.in("proveedor_id", matchingProviderIds);
+      }
+    }
+
+    return query;
+  };
+
+  let result = await buildQuery(true).range(
+    (requestedPage - 1) * pageSize,
+    requestedPage * pageSize - 1
+  );
+
+  const missingLotColumn = result.error &&
+    (result.error.code === "42703" || result.error.code === "PGRST204") &&
+    result.error.message.toLocaleLowerCase("es-MX").includes("lote");
+  if (missingLotColumn) {
+    if (numericSearch === null && matchingProviderIds.length === 0) {
+      return { registros: [], totalRegistros: 0 };
+    }
+    result = await buildQuery(false).range(
+      (requestedPage - 1) * pageSize,
+      requestedPage * pageSize - 1
+    );
+  }
+
+  if (result.error) {
+    console.error("Error al consultar historial paginado de recepciones:", result.error.message);
+    throw new Error("No se pudo cargar el historial de recepciones.");
+  }
+
+  return {
+    registros: (result.data ?? []).map((registro) => mapRegistro(registro)),
+    totalRegistros: result.count ?? 0,
+  };
+}
+
+export async function getTotalImporteRegistrosCorteAction(
+  requestedSearch: string,
+  requestedProveedorId: string
+): Promise<number> {
+  const batchSize = 500;
+  if (typeof requestedSearch !== "string" || requestedSearch.trim().length > 80) {
+    throw new Error("La búsqueda debe tener máximo 80 caracteres.");
+  }
+  if (
+    typeof requestedProveedorId !== "string" ||
+    (requestedProveedorId !== "" &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedProveedorId))
+  ) {
+    throw new Error("El proveedor seleccionado no es válido.");
+  }
+
+  const { supabase } = await getAuthenticatedEmployee();
+  const search = requestedSearch.trim();
+  let matchingProviderIds: string[] = [];
+
+  if (search) {
+    const { data: matchingProviders, error: providerSearchError } = await supabase
+      .from("proveedores_fruta")
+      .select("id")
+      .ilike("nombre", `%${search}%`);
+
+    if (providerSearchError) {
+      console.error("Error al buscar proveedores para calcular el importe:", providerSearchError.message);
+      throw new Error("No se pudo consultar el importe de los proveedores.");
+    }
+
+    matchingProviderIds = (matchingProviders ?? []).map((provider) => String(provider.id));
+  }
+
+  const numericSearch = /^\d+$/.test(search) && Number.isSafeInteger(Number(search))
+    ? Number(search)
+    : null;
+  const buildQuery = (includeLotSearch: boolean) => {
+    let query = supabase
+      .from("registro_cortes")
+      .select("cantidad_total")
+      .order("numero_registro", { ascending: true });
+
+    if (requestedProveedorId) query = query.eq("proveedor_id", requestedProveedorId);
+
+    if (search) {
+      const conditions: string[] = [];
+      if (includeLotSearch) {
+        const escapedSearch = search.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+        conditions.push(`lote.ilike."*${escapedSearch}*"`);
+      }
+      if (numericSearch !== null) conditions.push(`numero_lotes.eq.${numericSearch}`);
+      if (matchingProviderIds.length > 0) {
+        conditions.push(`proveedor_id.in.(${matchingProviderIds.join(",")})`);
+      }
+
+      if (conditions.length > 1) {
+        query = query.or(conditions.join(","));
+      } else if (includeLotSearch && conditions.length === 1) {
+        query = query.ilike("lote", `%${search}%`);
+      } else if (numericSearch !== null) {
+        query = query.eq("numero_lotes", numericSearch);
+      } else if (matchingProviderIds.length > 0) {
+        query = query.in("proveedor_id", matchingProviderIds);
+      }
+    }
+
+    return query;
+  };
+
+  let includeLotSearch = true;
+  let offset = 0;
+  let totalCentavos = 0;
+
+  while (true) {
+    const { data, error } = await buildQuery(includeLotSearch).range(offset, offset + batchSize - 1);
+    const missingLotColumn = error &&
+      (error.code === "42703" || error.code === "PGRST204") &&
+      error.message.toLocaleLowerCase("es-MX").includes("lote");
+
+    if (missingLotColumn && includeLotSearch) {
+      if (numericSearch === null && matchingProviderIds.length === 0) return 0;
+      includeLotSearch = false;
+      offset = 0;
+      totalCentavos = 0;
+      continue;
+    }
+
+    if (error) {
+      console.error("Error al consultar el importe total de recepciones:", error.message);
+      throw new Error("No se pudo consultar el importe total de las recepciones.");
+    }
+
+    for (const registro of data ?? []) {
+      const importe = Number(registro.cantidad_total ?? 0);
+      if (Number.isFinite(importe)) totalCentavos += Math.round(importe * 100);
+    }
+
+    if (!data || data.length < batchSize) break;
+    offset += batchSize;
+  }
+
+  return totalCentavos / 100;
 }
 
 export async function getProveedoresFrutaAction(): Promise<ProveedorFruta[]> {
