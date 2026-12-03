@@ -33,6 +33,7 @@ export default function WorkspaceNavigation({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const isStandalonePage = pathname === "/" || pathname === "/login";
   const [session, setSession] = useState<EmployeeSession | null>(null);
   const [sessionChecked, setSessionChecked] = useState(false);
   const [moduleAccessState, setModuleAccessState] = useState<{
@@ -61,7 +62,7 @@ export default function WorkspaceNavigation({
   }, []);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || isStandalonePage) return;
     let active = true;
     getCurrentModuleAccessAction()
       .then((modules) => {
@@ -88,7 +89,7 @@ export default function WorkspaceNavigation({
     return () => {
       active = false;
     };
-  }, [pathname, session]);
+  }, [isStandalonePage, pathname, session]);
 
   const hasCurrentModuleAccess =
     moduleAccessState?.employeeNumber === session?.numero_empleado &&
@@ -180,8 +181,6 @@ export default function WorkspaceNavigation({
       document.removeEventListener("visibilitychange", checkOnReturn);
     };
   }, [router, session]);
-
-  const isStandalonePage = pathname === "/" || pathname === "/login";
 
   useEffect(() => {
     if (!isStandalonePage && sessionChecked && !session) {

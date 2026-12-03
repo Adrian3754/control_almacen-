@@ -68,7 +68,7 @@ export default function LoginPage() {
         foto: "",
         loggedAt: new Date().toISOString(),
       });
-      router.push("/");
+      router.replace("/dashboard");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "No se pudo iniciar sesión.");
     } finally {
