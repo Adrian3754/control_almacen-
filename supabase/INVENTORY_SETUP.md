@@ -8,8 +8,10 @@ Aplica las migraciones en orden desde el SQL Editor del proyecto Supabase:
 2. `migrations/20261010124700_material_initial_stock.sql`
 3. `migrations/20261014110000_inventory_push_notifications.sql`
 4. `migrations/20261015140000_material_requisitions.sql`
+5. `migrations/20261203162000_material_subcategories.sql`
+6. `migrations/20261203163000_material_subcategory_list.sql`
 
-La segunda migración agrega la cantidad inicial disponible al alta de materiales. Las dos últimas habilitan las notificaciones push y las requisiciones con fechas estimadas. Si ya aplicaste migraciones anteriores, aplica únicamente las que todavía falten. El módulo no usa datos de muestra: si faltan las tablas, mostrará el error de configuración.
+La segunda migración agrega la cantidad inicial disponible al alta de materiales. La quinta agrega la subárea o subcategoría para agrupar materiales y actualiza el alta del inventario. La sexta proporciona la lista de subáreas existentes para el desplegable del formulario. Las dos migraciones anteriores habilitan las notificaciones push y las requisiciones con fechas estimadas. Si ya aplicaste migraciones anteriores, aplica únicamente las que todavía falten. El módulo no usa datos de muestra: si faltan las tablas, mostrará el error de configuración.
 
 ## Alertas por correo con Resend
 
@@ -24,7 +26,7 @@ La segunda migración agrega la cantidad inicial disponible al alta de materiale
 
 3. En Vercel, agrega las mismas variables al entorno **Preview** y despliega nuevamente la rama para probar. Después de validar, configúralas también en **Production**.
 
-Al crear un material puedes registrar la cantidad que ya tienes. Si esa cantidad está en el mínimo o por debajo, se genera un aviso para Compras. Después, solo se generan nuevas alertas cuando una recepción, consumo o ajuste hace que la existencia pase de estar arriba del mínimo a quedar en el mínimo o por debajo. Si Resend falla, el movimiento queda registrado, la alerta conserva el error y el personal con nivel 1 o 2 puede reintentar el envío desde el módulo.
+Al crear un material puedes seleccionar una subárea existente o elegir “Otros” para agregar una nueva, además de registrar la cantidad que ya tienes. Los materiales se muestran agrupados por subárea con encabezados de distintos colores; los registros existentes sin clasificación aparecen como “Sin subárea”. Si la cantidad inicial está en el mínimo o por debajo, se genera un aviso para Compras. Después, solo se generan nuevas alertas cuando una recepción, consumo o ajuste hace que la existencia pase de estar arriba del mínimo a quedar en el mínimo o por debajo. Si Resend falla, el movimiento queda registrado, la alerta conserva el error y el personal con nivel 1 o 2 puede reintentar el envío desde el módulo.
 
 ## Recordatorios diarios de requisiciones
 

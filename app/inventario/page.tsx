@@ -7,6 +7,7 @@ import {
   getConsumptionMaterialsAction,
   getInventoryAreasDataAction,
   getInventoryAlertsAction,
+  getMaterialSubcategoriesAction,
   getInventoryAreaMaterialsForExportAction,
   getInventoryMovementsAction,
   getMaterialRequisitionsAction,
@@ -80,6 +81,16 @@ const inventoryAreas = [
   { name: "Inocuidad", id: "inocuidad", icon: "✅", description: "Materiales de higiene e inocuidad", color: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
   { name: "Limpieza y sanitización", id: "limpieza-y-sanitizacion", icon: "🧹", description: "Limpieza de las instalaciones", color: "bg-violet-50 text-violet-800 ring-violet-200" },
 ] as const;
+
+const OTHER_SUBCATEGORY_VALUE = "__otra_subarea__";
+const subcategoryHeaderColors = [
+  "bg-sky-100 text-sky-900 ring-sky-200",
+  "bg-violet-100 text-violet-900 ring-violet-200",
+  "bg-amber-100 text-amber-900 ring-amber-200",
+  "bg-emerald-100 text-emerald-900 ring-emerald-200",
+  "bg-rose-100 text-rose-900 ring-rose-200",
+  "bg-cyan-100 text-cyan-900 ring-cyan-200",
+];
 
 const inventoryModules: Array<{
   id: InventoryModule;
@@ -173,6 +184,7 @@ async function exportAreaToExcel(areaName: string, materials: MaterialArea[]) {
   worksheet.columns = [
     { header: "Material", key: "material", width: 32 },
     { header: "Área", key: "area", width: 28 },
+    { header: "Subárea", key: "subcategoria", width: 24 },
     { header: "Existencia", key: "existencia", width: 14 },
     { header: "Unidad", key: "unidad", width: 16 },
     { header: "Existencia mínima", key: "minimo", width: 20 },
@@ -182,6 +194,7 @@ async function exportAreaToExcel(areaName: string, materials: MaterialArea[]) {
     materials.map((material) => ({
       material: material.nombre,
       area: material.area,
+      subcategoria: material.subcategoria || "Sin subárea",
       existencia: material.stock_actual,
       unidad: material.unidad,
       minimo: material.stock_minimo,
@@ -196,7 +209,7 @@ async function exportAreaToExcel(areaName: string, materials: MaterialArea[]) {
   };
   worksheet.autoFilter = {
     from: "A1",
-    to: `F${Math.max(materials.length + 1, 2)}`,
+    to: `G${Math.max(materials.length + 1, 2)}`,
   };
 
   const buffer = await workbook.xlsx.writeBuffer();
@@ -477,57 +490,81 @@ function MaterialsTable({
     );
   }
 
+  const materialsBySubcategory = new Map<string, MaterialArea[]>();
+  for (const material of materials) {
+    const subcategory = material.subcategoria?.trim() || "Sin subárea";
+    const group = materialsBySubcategory.get(subcategory) ?? [];
+    group.push(material);
+    materialsBySubcategory.set(subcategory, group);
+  }
+
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px] text-left text-sm">
-        <thead>
-          <tr className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
-            <th className="px-3 py-3 font-semibold">Material</th>
-            <th className="px-3 py-3 font-semibold">Área</th>
-            <th className="px-3 py-3 font-semibold">Existencia</th>
-            <th className="px-3 py-3 font-semibold">Mínimo</th>
-            <th className="px-3 py-3 font-semibold">Estado</th>
-            {canAddQuantity ? <th className="px-3 py-3 font-semibold">Acciones</th> : null}
-          </tr>
-        </thead>
-        <tbody>
-          {materials.map((material) => {
-            const isLow = lowStock(material);
-            return (
-              <tr key={material.id} className="border-b border-slate-50 last:border-0">
-                <td className="px-3 py-4 font-semibold text-slate-900">{material.nombre}</td>
-                <td className="px-3 py-4 text-slate-600">{material.area}</td>
-                <td className="px-3 py-4 font-semibold text-slate-800">
-                  {formatQuantity(material.stock_actual)} {material.unidad}
-                </td>
-                <td className="px-3 py-4 text-slate-600">
-                  {formatQuantity(material.stock_minimo)} {material.unidad}
-                </td>
-                <td className="px-3 py-4">
-                  <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                    isLow
-                      ? "border-rose-200 bg-rose-50 text-rose-700"
-                      : "border-emerald-200 bg-emerald-50 text-emerald-800"
-                  }`}>
-                    {isLow ? "Por reabastecer" : "Disponible"}
-                  </span>
-                </td>
-                {canAddQuantity ? (
-                  <td className="px-3 py-4">
-                    <button
-                      type="button"
-                      onClick={() => onAddQuantity(material)}
-                      className="whitespace-nowrap rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-50"
-                    >
-                      + Añadir Material 
-                    </button>
-                  </td>
-                ) : null}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+    <div className="space-y-5">
+      {Array.from(materialsBySubcategory, ([subcategory, subcategoryMaterials], index) => (
+        <section
+          key={subcategory}
+          aria-label={`Subárea ${subcategory}`}
+          className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+        >
+          <header className={`flex items-center justify-between gap-3 px-4 py-3 ${subcategoryHeaderColors[index % subcategoryHeaderColors.length]}`}>
+            <h3 className="text-sm font-bold">{subcategory}</h3>
+            <span className="rounded-full bg-white/70 px-2.5 py-1 text-xs font-semibold">
+              {subcategoryMaterials.length} {subcategoryMaterials.length === 1 ? "material" : "materiales"}
+            </span>
+          </header>
+          <div className="overflow-x-auto px-2 pb-2 sm:px-3">
+            <table className="w-full min-w-[720px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-3 py-3 font-semibold">Material</th>
+                  <th className="px-3 py-3 font-semibold">Área</th>
+                  <th className="px-3 py-3 font-semibold">Existencia</th>
+                  <th className="px-3 py-3 font-semibold">Mínimo</th>
+                  <th className="px-3 py-3 font-semibold">Estado</th>
+                  {canAddQuantity ? <th className="px-3 py-3 font-semibold">Acciones</th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {subcategoryMaterials.map((material) => {
+                  const isLow = lowStock(material);
+                  return (
+                    <tr key={material.id} className="border-b border-slate-50 last:border-0">
+                      <td className="px-3 py-4 font-semibold text-slate-900">{material.nombre}</td>
+                      <td className="px-3 py-4 text-slate-600">{material.area}</td>
+                      <td className="px-3 py-4 font-semibold text-slate-800">
+                        {formatQuantity(material.stock_actual)} {material.unidad}
+                      </td>
+                      <td className="px-3 py-4 text-slate-600">
+                        {formatQuantity(material.stock_minimo)} {material.unidad}
+                      </td>
+                      <td className="px-3 py-4">
+                        <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                          isLow
+                            ? "border-rose-200 bg-rose-50 text-rose-700"
+                            : "border-emerald-200 bg-emerald-50 text-emerald-800"
+                        }`}>
+                          {isLow ? "Por reabastecer" : "Disponible"}
+                        </span>
+                      </td>
+                      {canAddQuantity ? (
+                        <td className="px-3 py-4">
+                          <button
+                            type="button"
+                            onClick={() => onAddQuantity(material)}
+                            className="whitespace-nowrap rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-50"
+                          >
+                            + Añadir Material
+                          </button>
+                        </td>
+                      ) : null}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
@@ -903,11 +940,16 @@ export default function InventarioPage() {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [adminModule, setAdminModule] = useState<InventoryModule>("existencias");
   const [areaPages, setAreaPages] = useState<Record<string, number>>({});
+  const [existingSubcategories, setExistingSubcategories] = useState<string[]>([]);
+  const [subcategoriesLoading, setSubcategoriesLoading] = useState(false);
+  const [subcategoriesError, setSubcategoriesError] = useState("");
   const [entryMaterial, setEntryMaterial] = useState<MaterialArea | null>(null);
   const [entryQuantity, setEntryQuantity] = useState("");
   const [materialForm, setMaterialForm] = useState({
     nombre: "",
     area: "",
+    subcategoria: "",
+    nuevaSubcategoria: "",
     unidad: "",
     stock_actual: "",
     stock_minimo: "",
@@ -1115,6 +1157,18 @@ export default function InventarioPage() {
 
   function openDialog(nextDialog: Exclude<Dialog, null>) {
     setFeedback(null);
+    if (nextDialog === "material") {
+      setSubcategoriesLoading(true);
+      setSubcategoriesError("");
+      void getMaterialSubcategoriesAction()
+        .then(setExistingSubcategories)
+        .catch((error: unknown) => {
+          setSubcategoriesError(
+            error instanceof Error ? error.message : "No se pudieron cargar las subáreas existentes."
+          );
+        })
+        .finally(() => setSubcategoriesLoading(false));
+    }
     if (nextDialog === "requisicion") {
       setRequisitionForm({
         ...createEmptyRequisitionForm(),
@@ -1140,6 +1194,9 @@ export default function InventarioPage() {
       const result = await createMaterialAreaAction({
         nombre: materialForm.nombre,
         area: materialForm.area,
+        subcategoria: materialForm.subcategoria === OTHER_SUBCATEGORY_VALUE
+          ? materialForm.nuevaSubcategoria
+          : materialForm.subcategoria,
         unidad: materialForm.unidad,
         stock_actual: Number(materialForm.stock_actual),
         stock_minimo: Number(materialForm.stock_minimo),
@@ -1147,6 +1204,8 @@ export default function InventarioPage() {
       setMaterialForm({
         nombre: "",
         area: "",
+        subcategoria: "",
+        nuevaSubcategoria: "",
         unidad: "",
         stock_actual: "",
         stock_minimo: "",
@@ -1956,6 +2015,46 @@ export default function InventarioPage() {
                 </select>
               </label>
             </div>
+            <label className="block text-sm font-medium text-slate-700">
+              Subárea / subcategoría
+              <select
+                value={materialForm.subcategoria}
+                onChange={(event) => setMaterialForm({
+                  ...materialForm,
+                  subcategoria: event.target.value,
+                  nuevaSubcategoria: "",
+                })}
+                className={fieldClass}
+                disabled={subcategoriesLoading}
+              >
+                <option value="">
+                  {subcategoriesLoading ? "Cargando subáreas..." : "Sin subárea"}
+                </option>
+                {existingSubcategories.map((subcategory) => (
+                  <option key={subcategory} value={subcategory}>{subcategory}</option>
+                ))}
+                <option value={OTHER_SUBCATEGORY_VALUE}>Otros (agregar subárea)</option>
+              </select>
+              {subcategoriesError ? (
+                <span role="alert" className="mt-1 block text-xs text-rose-700">{subcategoriesError}</span>
+              ) : null}
+            </label>
+            {materialForm.subcategoria === OTHER_SUBCATEGORY_VALUE ? (
+              <label className="block text-sm font-medium text-slate-700">
+                Nombre de la nueva subárea
+                <input
+                  required
+                  maxLength={100}
+                  value={materialForm.nuevaSubcategoria}
+                  onChange={(event) => setMaterialForm({
+                    ...materialForm,
+                    nuevaSubcategoria: event.target.value,
+                  })}
+                  className={fieldClass}
+                  placeholder="Ej. Empaque, herramientas, químicos"
+                />
+              </label>
+            ) : null}
             <label className="block text-sm font-medium text-slate-700">
               Cantidad disponible actualmente
               <input required type="number" min="0" max="1000000000" step="0.001" value={materialForm.stock_actual} onChange={(event) => setMaterialForm({ ...materialForm, stock_actual: event.target.value })} className={fieldClass} placeholder="Ej. 15" />

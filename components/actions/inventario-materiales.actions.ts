@@ -10,6 +10,7 @@ export type MaterialArea = {
   id: string;
   nombre: string;
   area: string;
+  subcategoria: string | null;
   unidad: string;
   stock_actual: number;
   stock_minimo: number;
@@ -198,6 +199,12 @@ async function requireActor(maxLevel = 3): Promise<Actor> {
 }
 
 function explainDatabaseError(message: string) {
+  if (message.includes("get_material_subcategories")) {
+    return `La base de datos aún no tiene el catálogo de subáreas. Aplica la migración supabase/migrations/20261203163000_material_subcategory_list.sql. Detalle: ${message}`;
+  }
+  if (message.includes("subcategoria")) {
+    return `La base de datos aún no tiene la clasificación por subáreas. Aplica la migración supabase/migrations/20261203162000_material_subcategories.sql. Detalle: ${message}`;
+  }
   if (
     message.includes("materiales_area") ||
     message.includes("movimientos_materiales") ||
@@ -237,9 +244,10 @@ export async function getInventoryDataAction(options: {
 
   let materialsQuery = supabase
     .from("materiales_area")
-    .select("id, nombre, area, unidad, stock_actual, stock_minimo, activo, created_at", { count: "exact" })
+    .select("id, nombre, area, subcategoria, unidad, stock_actual, stock_minimo, activo, created_at", { count: "exact" })
     .eq("activo", true)
     .order("area", { ascending: true })
+    .order("subcategoria", { ascending: true })
     .order("nombre", { ascending: true })
     .order("id", { ascending: true });
   if (area) materialsQuery = materialsQuery.eq("area", area);
@@ -341,9 +349,10 @@ export async function getInventoryAreasDataAction(
     const normalizedArea = area.trim();
     const { data, error, count } = await supabase
       .from("materiales_area")
-      .select("id, nombre, area, unidad, stock_actual, stock_minimo, activo, created_at", { count: "exact" })
+      .select("id, nombre, area, subcategoria, unidad, stock_actual, stock_minimo, activo, created_at", { count: "exact" })
       .eq("activo", true)
       .eq("area", normalizedArea)
+      .order("subcategoria", { ascending: true })
       .order("nombre", { ascending: true })
       .order("id", { ascending: true })
       .range((page - 1) * INVENTORY_PAGE_SIZE, page * INVENTORY_PAGE_SIZE - 1);
@@ -366,6 +375,20 @@ export async function getInventoryAreasDataAction(
     });
   }
   return results;
+}
+
+export async function getMaterialSubcategoriesAction(): Promise<string[]> {
+  await requireActor(2);
+  const supabase = createServerSupabaseClient();
+  const { data, error } = await supabase.rpc("get_material_subcategories");
+
+  if (error) {
+    console.error("Error cargando las subáreas de materiales:", error.message);
+    throw new Error(explainDatabaseError(error.message));
+  }
+
+  const rows = data as Array<{ subcategoria: string }> | null;
+  return rows?.map((row) => row.subcategoria) ?? [];
 }
 
 export async function getInventoryMovementsAction(): Promise<MovimientoMaterial[]> {
@@ -570,9 +593,10 @@ export async function getInventoryAreaMaterialsForExportAction(area?: string): P
   while (true) {
     let query = supabase
       .from("materiales_area")
-      .select("id, nombre, area, unidad, stock_actual, stock_minimo, activo, created_at")
+      .select("id, nombre, area, subcategoria, unidad, stock_actual, stock_minimo, activo, created_at")
       .eq("activo", true)
       .order("area", { ascending: true })
+      .order("subcategoria", { ascending: true })
       .order("nombre", { ascending: true })
       .order("id", { ascending: true });
     if (normalizedArea) query = query.eq("area", normalizedArea);
@@ -657,6 +681,7 @@ export async function getConsumptionHistoryAction(): Promise<RegistroConsumoMate
 export async function createMaterialAreaAction(input: {
   nombre: string;
   area: string;
+  subcategoria?: string;
   unidad: string;
   stock_actual: number;
   stock_minimo: number;
@@ -668,6 +693,13 @@ export async function createMaterialAreaAction(input: {
   const actor = await requireActor(2);
   const nombre = requireText(input.nombre, "El nombre del material", 120);
   const area = requireText(input.area, "El área", 100);
+  if (input.subcategoria !== undefined && typeof input.subcategoria !== "string") {
+    throw new Error("La subárea seleccionada no es válida.");
+  }
+  const subcategoria = input.subcategoria?.trim() || null;
+  if (subcategoria && subcategoria.length > 100) {
+    throw new Error("La subárea debe tener máximo 100 caracteres.");
+  }
   const unidad = requireText(input.unidad, "La unidad de medida", 30);
 
   if (!Number.isFinite(input.stock_minimo) || input.stock_minimo < 0) {
@@ -685,6 +717,7 @@ export async function createMaterialAreaAction(input: {
     p_stock_minimo: input.stock_minimo,
     p_creado_por: actor.nombre || actor.numero_empleado,
     p_stock_actual: input.stock_actual,
+    p_subcategoria: subcategoria,
   });
 
   if (error) {
@@ -721,6 +754,7 @@ export async function createMaterialAreaAction(input: {
       id: result.material_id,
       nombre: result.nombre,
       area: result.area,
+      subcategoria: result.subcategoria,
       unidad: result.unidad,
       stock_actual: Number(result.stock_actual),
       stock_minimo: Number(result.stock_minimo),
