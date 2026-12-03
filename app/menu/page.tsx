@@ -1,25 +1,41 @@
-import Link from "next/link";
+"use client";
 
-const modules = [
-  { href: "/dashboard", label: "Inicio", description: "Resumen del almacén", icon: "🏠" },
-  { href: "/lotes", label: "Lotes", description: "Consulta y registra lotes", icon: "📋" },
-  { href: "/movimientos", label: "Movimientos", description: "Entradas y salidas", icon: "🔄" },
-  { href: "/inventario", label: "Materiales y compras", description: "Existencias y recepciones por área", icon: "🧰" },
-  { href: "/cortes", label: "Cortes", description: "Registro de placas, productores, peso y lote", icon: "🌿" },
-  { href: "/merma-recepcion", label: "Merma de recepción", description: "Consulta la merma calculada al 5% por recepción", icon: "📊" },
-  { href: "/mermas", label: "Mermas", description: "Pesa en almacén las jabas recibidas e identifica lote y categoría", icon: "♻️" },
-  { href: "/embarques", label: "Embarques", description: "Registra palets, cajas y lotes enviados", icon: "🚚" },
-  { href: "/tarimas", label: "Tarimas", description: "Administra tarimas", icon: "📦" },
-  { href: "/cuarto-frio", label: "Cuarto frío", description: "Controla las javas y salidas por antigüedad", icon: "❄️" },
-  { href: "/calidad/muestreo", label: "Calidad", description: "Registro de muestreos", icon: "✅" },
-  { href: "/sorteo", label: "Sorteo", description: "Consulta el módulo de sorteo", icon: "🎯" },
-  { href: "/produccion", label: "Producción", description: "Consulta las tarimas que salen del cuarto frío", icon: "⚙️" },
-  { href: "/despulpado", label: "Despulpado", description: "Consulta y captura pesajes del despulpado", icon: "🧑‍🍳" },
-  { href: "/cuentas", label: "Cuentas", description: "Consulta cuentas", icon: "🧾" },
-  { href: "/profile", label: "Mi perfil", description: "Consulta tu perfil", icon: "👤" },
-];
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { getCurrentModuleAccessAction } from "@/components/actions/module-access.actions";
+import { applicationModules, type ApplicationModuleKey } from "@/lib/moduleAccess";
+
+const modules = applicationModules.filter(
+  (module) => module.key !== "menu" && !("adminOnly" in module && module.adminOnly)
+);
 
 export default function MenuPage() {
+  const [allowedModules, setAllowedModules] = useState<ApplicationModuleKey[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    getCurrentModuleAccessAction()
+      .then((allowed) => {
+        if (active) setAllowedModules(allowed);
+      })
+      .catch((loadError: unknown) => {
+        if (active) {
+          setError(loadError instanceof Error ? loadError.message : "No se pudieron cargar los módulos.");
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const visibleModules = modules.filter((module) => allowedModules.includes(module.key));
+
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 sm:px-6 sm:py-10">
       <div className="mx-auto max-w-6xl">
@@ -36,10 +52,23 @@ export default function MenuPage() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {modules.map((module) => (
+        {error ? (
+          <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+            No se pudieron validar los módulos autorizados. {error}
+          </p>
+        ) : loading ? (
+          <p role="status" className="rounded-2xl bg-white p-6 text-center text-sm text-slate-500">
+            Cargando módulos autorizados...
+          </p>
+        ) : visibleModules.length === 0 ? (
+          <p className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600">
+            No tienes módulos asignados. Contacta a Dirección para solicitar acceso.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {visibleModules.map((module) => (
             <Link
-              key={module.href}
+              key={module.key}
               href={module.href}
               className="group flex min-h-32 items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-emerald-200 hover:shadow-md"
             >
@@ -56,7 +85,8 @@ export default function MenuPage() {
               </span>
             </Link>
           ))}
-        </div>
+          </div>
+        )}
       </div>
     </main>
   );

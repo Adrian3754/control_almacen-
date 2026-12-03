@@ -66,6 +66,8 @@ export default function CuentasPage() {
   const [cuentas, setCuentas] = useState<Cuenta[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"create" | "edit">("create");
   const [editingCuentaId, setEditingCuentaId] = useState<string | null>(null);
@@ -242,6 +244,76 @@ export default function CuentasPage() {
     await navigator.clipboard.writeText(value);
   }
 
+  async function handleExportExcel() {
+    if (!canManageAccounts || exporting || filteredCuentas.length === 0) return;
+    setExporting(true);
+    setExportError(null);
+
+    try {
+      const ExcelJS = await import("exceljs");
+      const workbook = new ExcelJS.Workbook();
+      const worksheet = workbook.addWorksheet("Cuentas");
+      worksheet.columns = [
+        { header: "Proveedor", key: "proveedor", width: 30 },
+        { header: "Giro", key: "giro", width: 24 },
+        { header: "Dirección", key: "direccion", width: 36 },
+        { header: "Teléfono", key: "telefono", width: 18 },
+        { header: "Banco", key: "banco", width: 20 },
+        { header: "Referencia", key: "referencia", width: 24 },
+        { header: "Cuenta / CIE", key: "cuenta_cie", width: 26 },
+        { header: "Clave bancaria", key: "clave_bancaria", width: 26 },
+        { header: "Beneficiario", key: "beneficiario", width: 30 },
+        { header: "Estado", key: "estado", width: 14 },
+      ];
+      worksheet.addRows(
+        filteredCuentas.map((cuenta) => ({
+          proveedor: cuenta.proveedor,
+          giro: cuenta.giro,
+          direccion: cuenta.direccion,
+          telefono: cuenta.telefono,
+          banco: cuenta.banco ?? "",
+          referencia: cuenta.referencia ?? "",
+          cuenta_cie: cuenta.cuenta_cie ?? "",
+          clave_bancaria: cuenta.clave_bancaria ?? "",
+          beneficiario: cuenta.beneficiario ?? "",
+          estado: cuenta.activo ? "Activo" : "Inactivo",
+        }))
+      );
+      worksheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+      worksheet.getRow(1).fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FF065F46" },
+      };
+      worksheet.autoFilter = {
+        from: "A1",
+        to: `J${Math.max(filteredCuentas.length + 1, 2)}`,
+      };
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([new Uint8Array(buffer)], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `cuentas-${[
+        new Date().getFullYear(),
+        String(new Date().getMonth() + 1).padStart(2, "0"),
+        String(new Date().getDate()).padStart(2, "0"),
+      ].join("-")}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("Error exportando cuentas a Excel:", err);
+      setExportError("No se pudieron exportar las cuentas. Intenta nuevamente.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-transparent">
       <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
@@ -253,13 +325,23 @@ export default function CuentasPage() {
             </div>
 
             {canManageAccounts ? (
-              <button
-                type="button"
-                onClick={openCreateModal}
-                className="min-h-11 rounded-xl bg-emerald-800 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-900 shadow-sm active:scale-95"
-              >
-                Nueva cuenta
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportExcel}
+                  disabled={loading || exporting || filteredCuentas.length === 0}
+                  className="min-h-11 rounded-xl border border-emerald-200 bg-white px-5 py-3 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {exporting ? "Preparando Excel..." : "Exportar Excel"}
+                </button>
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className="min-h-11 rounded-xl bg-emerald-800 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-900 shadow-sm active:scale-95"
+                >
+                  Nueva cuenta
+                </button>
+              </div>
             ) : (
               <div className="rounded-full border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-600 shadow-sm">
                 Solo jerarquía 1 puede modificar cuentas
@@ -351,6 +433,12 @@ export default function CuentasPage() {
             </div>
           )}
         </section>
+
+        {exportError ? (
+          <p role="alert" className="mb-6 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+            {exportError}
+          </p>
+        ) : null}
 
         {selectedCuenta && (
           <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/40 px-4 py-6 backdrop-blur-sm">

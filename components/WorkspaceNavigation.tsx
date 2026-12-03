@@ -3,8 +3,9 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { clearEmployeeSessionAction } from "@/components/actions/auth.actions";
+import { getCurrentModuleAccessAction } from "@/components/actions/module-access.actions";
 import {
   removeInventoryPushSubscriptionAction,
   saveInventoryPushSubscriptionAction,
@@ -15,29 +16,7 @@ import {
   getEmployeeSession,
   type EmployeeSession,
 } from "@/lib/employeeSession";
-
-const navigationItems = [
-  { href: "/dashboard", label: "Inicio", icon: "🏠", minLevel: 4 },
-  { href: "/menu", label: "Menú de módulos", icon: "☷", minLevel: 3 },
-  { href: "/lotes", label: "Lotes", icon: "📋", minLevel: 3 },
-  { href: "/movimientos", label: "Movimientos", icon: "🔄", minLevel: 3 },
-  { href: "/inventario", label: "Materiales y compras", icon: "🧰", minLevel: 4 },
-  { href: "/cortes", label: "Cortes", icon: "🌿", minLevel: 3 },
-  { href: "/merma-recepcion", label: "Merma de recepción", icon: "📊", minLevel: 3 },
-  { href: "/mermas", label: "Mermas", icon: "♻️", minLevel: 3 },
-  { href: "/embarques", label: "Embarques", icon: "🚚", minLevel: 3 },
-  { href: "/tarimas", label: "Tarimas", icon: "📦", minLevel: 3 },
-  { href: "/cuarto-frio", label: "Cuarto frío", icon: "❄️", minLevel: 3 },
-  { href: "/calidad/muestreo", label: "Calidad", icon: "✅", minLevel: 3 },
-  { href: "/sorteo", label: "Sorteo", icon: "🎯", minLevel: 3 },
-  { href: "/cuentas", label: "Cuentas", icon: "🧾", minLevel: 3 },
-  { href: "/profile", label: "Mi perfil", icon: "👤", minLevel: 3 },
-  { href: "/reportes", label: "Reportes", icon: "📊", minLevel: 2 },
-  { href: "/produccion", label: "Producción", icon: "⚙️", minLevel: 3 },
-  { href: "/despulpado", label: "Despulpado", icon: "🧑‍🍳", minLevel: 1 },
-  { href: "/settings", label: "Configuración", icon: "🛠️", minLevel: 1 },
-  { href: "/settings/usuarios", label: "Usuarios y permisos", icon: "👥", minLevel: 1 },
-] as const;
+import { applicationModules, type ApplicationModuleKey } from "@/lib/moduleAccess";
 
 function isActivePath(pathname: string, href: string) {
   if (href === "/settings") {
@@ -56,6 +35,12 @@ export default function WorkspaceNavigation({
   const router = useRouter();
   const [session, setSession] = useState<EmployeeSession | null>(null);
   const [sessionChecked, setSessionChecked] = useState(false);
+  const [moduleAccessState, setModuleAccessState] = useState<{
+    employeeNumber: string;
+    pathname: string;
+    modules: ApplicationModuleKey[];
+    error: string;
+  } | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [logoutError, setLogoutError] = useState("");
 
@@ -74,6 +59,46 @@ export default function WorkspaceNavigation({
       window.removeEventListener("storage", updateSession);
     };
   }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    getCurrentModuleAccessAction()
+      .then((modules) => {
+        if (active) {
+          setModuleAccessState({
+            employeeNumber: session.numero_empleado,
+            pathname,
+            modules,
+            error: "",
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        console.error("No se pudieron cargar los módulos autorizados:", error);
+        setModuleAccessState({
+          employeeNumber: session.numero_empleado,
+          pathname,
+          modules: [],
+          error: error instanceof Error ? error.message : "No se pudieron validar tus módulos autorizados.",
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [pathname, session]);
+
+  const hasCurrentModuleAccess =
+    moduleAccessState?.employeeNumber === session?.numero_empleado &&
+    moduleAccessState?.pathname === pathname;
+  const allowedModules = useMemo(
+    () => hasCurrentModuleAccess && moduleAccessState ? moduleAccessState.modules : [],
+    [hasCurrentModuleAccess, moduleAccessState]
+  );
+  const moduleAccessLoading = Boolean(session && !hasCurrentModuleAccess);
+  const moduleAccessError = hasCurrentModuleAccess && moduleAccessState ? moduleAccessState.error : "";
 
   useEffect(() => {
     if (
@@ -165,16 +190,35 @@ export default function WorkspaceNavigation({
   }, [isStandalonePage, router, session, sessionChecked]);
 
   const userLevel = Number(session?.nivel_jerarquia ?? 3);
-  const isLevelFourRouteRestricted =
-    userLevel === 4 &&
-    pathname !== "/dashboard" &&
-    pathname !== "/inventario";
+  const requiredModule = [...applicationModules]
+    .sort((first, second) => second.href.length - first.href.length)
+    .find((module) => isActivePath(pathname, module.href));
+  const routeAllowed = !requiredModule || allowedModules.includes(requiredModule.key);
+  const firstAllowedModule = applicationModules.find((module) => allowedModules.includes(module.key));
 
   useEffect(() => {
-    if (sessionChecked && session && isLevelFourRouteRestricted) {
-      router.replace("/dashboard");
+    if (
+      sessionChecked &&
+      session &&
+      !moduleAccessLoading &&
+      !moduleAccessError &&
+      allowedModules.length > 0 &&
+      requiredModule &&
+      !routeAllowed
+    ) {
+      router.replace(firstAllowedModule?.href || "/dashboard");
     }
-  }, [isLevelFourRouteRestricted, router, session, sessionChecked]);
+  }, [
+    allowedModules,
+    firstAllowedModule,
+    moduleAccessError,
+    moduleAccessLoading,
+    requiredModule,
+    routeAllowed,
+    router,
+    session,
+    sessionChecked,
+  ]);
 
   if (isStandalonePage && !(sessionChecked && session && userLevel === 4 && pathname === "/")) {
     return children;
@@ -190,19 +234,39 @@ export default function WorkspaceNavigation({
     );
   }
 
-  if (isLevelFourRouteRestricted) {
+  if (moduleAccessLoading) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
         <p className="rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-600 shadow-sm">
-          Redirigiendo al inicio...
+          Verificando módulos autorizados...
         </p>
       </main>
     );
   }
 
-  const visibleItems = navigationItems.filter(
-    (item) => userLevel <= item.minLevel
-  );
+  if (moduleAccessError) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+        <p role="alert" className="max-w-lg rounded-2xl border border-rose-200 bg-white px-5 py-4 text-sm text-rose-700 shadow-sm">
+          No se pudo comprobar el acceso a tus módulos. Actualiza la página o contacta a Dirección. {moduleAccessError}
+        </p>
+      </main>
+    );
+  }
+
+  if (requiredModule && !routeAllowed) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+        <p className="rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-600 shadow-sm">
+          {allowedModules.length > 0
+            ? "Redirigiendo a un módulo autorizado..."
+            : "No tienes módulos asignados. Contacta a Dirección para solicitar acceso."}
+        </p>
+      </main>
+    );
+  }
+
+  const visibleItems = applicationModules.filter((item) => allowedModules.includes(item.key));
 
   const handleLogout = async () => {
     setLogoutError("");
@@ -249,7 +313,7 @@ export default function WorkspaceNavigation({
       >
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-5">
           <Link
-            href="/dashboard"
+            href={firstAllowedModule?.href || "/dashboard"}
             className="flex min-w-0 items-center gap-3"
             onClick={() => setMobileMenuOpen(false)}
           >
@@ -357,7 +421,7 @@ export default function WorkspaceNavigation({
             className="h-9 w-9 shrink-0 rounded-lg object-contain"
           />
           <span className="truncate font-semibold text-slate-800">
-            {navigationItems.find((item) => isActivePath(pathname, item.href))
+            {applicationModules.find((item) => isActivePath(pathname, item.href))
               ?.label || "M. López"}
           </span>
         </header>

@@ -36,6 +36,12 @@ Para habilitarlas:
 
 El sitio debe servirse por HTTPS. En iPhone/iPad, las notificaciones requieren iOS/iPadOS 16.4 o posterior y abrir la aplicación desde su icono agregado a la pantalla de inicio.
 
+## Acceso a módulos por usuario
+
+Dirección puede personalizar desde **Configuración → Usuarios y permisos** qué módulos ve cada usuario, sin cambiar sus permisos actuales para crear, editar o eliminar. Los perfiles sin una asignación personalizada conservan la visibilidad predeterminada por jerarquía; las cuentas de jerarquía 1 mantienen acceso completo.
+
+Antes de desplegar esta función, aplica `supabase/migrations/20261203120000_perfiles_acceso_modulos.sql` en Supabase.
+
 ## Requisiciones y recordatorios de Compras
 
 Las requisiciones permiten capturar el departamento solicitante, varios materiales, el motivo y la fecha estimada. Mientras sigan pendientes, Compras muestra los días restantes o el tiempo vencido y envía un recordatorio push diario a los dispositivos administrativos que tengan activados los avisos. Al marcarlas recibidas o canceladas, dejan de generar recordatorios.

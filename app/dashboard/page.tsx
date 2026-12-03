@@ -7,6 +7,8 @@ import { getEmployeeSession } from "@/lib/employeeSession";
 import { EmployeeSession } from "@/lib/employeeSession";
 import { getLotesCountByEstadoAction } from "@/components/actions/lotes.actions";
 import { getInventarioFrutaKilosAction } from "@/components/actions/sorteo.actions";
+import { getCurrentModuleAccessAction } from "@/components/actions/module-access.actions";
+import { applicationModules, type ApplicationModuleKey } from "@/lib/moduleAccess";
 
 const Icons = {
   tarima: "📦",
@@ -23,6 +25,7 @@ const Icons = {
 export default function Home() {
   const [session, setSession] = useState<EmployeeSession | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
+  const [allowedModules, setAllowedModules] = useState<ApplicationModuleKey[]>([]);
   const [stats, setStats] = useState({
     kilosDisponibles: 0,
     kilosAlmacen: 0,
@@ -52,6 +55,23 @@ export default function Home() {
     return () => {
       window.removeEventListener("employeeSessionChanged", handleSessionChange);
       window.removeEventListener("storage", handleSessionChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getCurrentModuleAccessAction()
+      .then((modules) => {
+        if (active) setAllowedModules(modules);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          console.error("No se pudieron cargar los módulos autorizados del inicio:", error);
+        }
+      });
+
+    return () => {
+      active = false;
     };
   }, []);
 
@@ -154,20 +174,20 @@ export default function Home() {
   }
 
   const quickLinks = [
-    { href: "/sorteo", label: "Sorteo", description: "Registra tarimas y lotes de fruta.", icon: "🎯", color: "green", minLevel: 3 },
-    { href: "/cuarto-frio", label: "Almacén y cuarto frío", description: "Consulta ubicaciones y registra traslados.", icon: "❄️", color: "gold", minLevel: 3 },
-    { href: "/produccion", label: "Producción", description: "Consulta las tarimas enviadas desde cuarto frío.", icon: "⚙️", color: "green", minLevel: 3 },
-    { href: "/mermas", label: "Mermas", description: "Registra en almacén el lote, categoría y peso recibido.", icon: "♻️", color: "gold", minLevel: 3 },
-    { href: "/embarques", label: "Embarques", description: "Registra palets, 126 cajas por palet y lotes.", icon: "🚚", color: "green", minLevel: 3 },
-    { href: "/despulpado", label: "Despulpado", description: "Captura y consulta los pesajes del proceso.", icon: "🧑‍🍳", color: "gold", minLevel: 1 },
-    { href: "/merma-recepcion", label: "Merma de recepción", description: "Consulta la merma calculada al 5% por recepción.", icon: "📊", color: "green", minLevel: 3 },
-    { href: "/inventario", label: "Materiales y compras", description: "Consulta existencias y registra consumos.", icon: "📝", color: "green", minLevel: 4 },
-    { href: "/lotes", label: "Lotes", description: "Consulta lotes y su estado de descarga.", icon: "📋", color: "green", minLevel: 3 },
-    { href: "/movimientos", label: "Movimientos", description: "Consulta y registra entradas y salidas.", icon: "🔄", color: "gold", minLevel: 3 },
-    { href: "/tarimas", label: "Tarimas", description: "Administra tarimas de almacén.", icon: "📦", color: "green", minLevel: 3 },
-    { href: "/cortes", label: "Cortes", description: "Consulta registros de corte y recepción.", icon: "🌿", color: "gold", minLevel: 3 },
-    { href: "/reportes", label: "Reportes", description: "Consulta reportes del almacén.", icon: "📈", color: "gold", minLevel: 2 },
-    { href: "/settings/usuarios", label: "Usuarios y permisos", description: "Administra usuarios del sistema.", icon: "👥", color: "green", minLevel: 1 },
+    { href: "/sorteo", label: "Sorteo", description: "Registra tarimas y lotes de fruta.", icon: "🎯", color: "green" },
+    { href: "/cuarto-frio", label: "Almacén y cuarto frío", description: "Consulta ubicaciones y registra traslados.", icon: "❄️", color: "gold" },
+    { href: "/produccion", label: "Producción", description: "Consulta las tarimas enviadas desde cuarto frío.", icon: "⚙️", color: "green" },
+    { href: "/mermas", label: "Mermas", description: "Registra en almacén el lote, categoría y peso recibido.", icon: "♻️", color: "gold" },
+    { href: "/embarques", label: "Embarques", description: "Registra palets, 126 cajas por palet y lotes.", icon: "🚚", color: "green" },
+    { href: "/despulpado", label: "Despulpado", description: "Captura y consulta los pesajes del proceso.", icon: "🧑‍🍳", color: "gold" },
+    { href: "/merma-recepcion", label: "Merma de recepción", description: "Consulta la merma calculada al 5% por recepción.", icon: "📊", color: "green" },
+    { href: "/inventario", label: "Materiales y compras", description: "Consulta existencias y registra consumos.", icon: "📝", color: "green" },
+    { href: "/lotes", label: "Lotes", description: "Consulta lotes y su estado de descarga.", icon: "📋", color: "green" },
+    { href: "/movimientos", label: "Movimientos", description: "Consulta y registra entradas y salidas.", icon: "🔄", color: "gold" },
+    { href: "/tarimas", label: "Tarimas", description: "Administra tarimas de almacén.", icon: "📦", color: "green" },
+    { href: "/cortes", label: "Cortes", description: "Consulta registros de corte y recepción.", icon: "🌿", color: "gold" },
+    { href: "/reportes", label: "Reportes", description: "Consulta reportes del almacén.", icon: "📈", color: "gold" },
+    { href: "/settings/usuarios", label: "Usuarios y permisos", description: "Administra usuarios del sistema.", icon: "👥", color: "green" },
   ];
 
   const colorClasses: Record<string, string> = {
@@ -255,7 +275,11 @@ export default function Home() {
           <h2 className="text-xl sm:text-2xl font-bold text-slate-900 mb-4 sm:mb-6">Acceso rápido a los módulos</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
             {quickLinks
-              .filter((link) => Number(session?.nivel_jerarquia) <= link.minLevel)
+              .filter((link) =>
+                applicationModules.some((module) =>
+                  module.href === link.href && allowedModules.includes(module.key)
+                )
+              )
               .map((link) => (
                 <Link
                   key={link.href}
@@ -303,7 +327,11 @@ export default function Home() {
             <div className="border-b sm:border-b-0 sm:border-r border-slate-100 pb-3 sm:pb-0 sm:pr-4">
               <p className="text-slate-400 font-medium mb-1">Módulos Disponibles</p>
               <p className="text-slate-800 font-semibold">
-                {quickLinks.filter((link) => Number(session?.nivel_jerarquia) <= link.minLevel).length} accesos rápidos
+                {quickLinks.filter((link) =>
+                  applicationModules.some((module) =>
+                    module.href === link.href && allowedModules.includes(module.key)
+                  )
+                ).length} accesos rápidos
               </p>
             </div>
             <div>

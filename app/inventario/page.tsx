@@ -24,7 +24,7 @@ import {
 import { getEmployeeSession, type EmployeeSession } from "@/lib/employeeSession";
 import InventoryPushNotifications from "@/components/InventoryPushNotifications";
 
-type Dialog = "material" | "compra" | "consumo" | "requisicion" | null;
+type Dialog = "material" | "compra" | "entrada" | "consumo" | "requisicion" | null;
 type Feedback = { kind: "success" | "error" | "warning"; text: string } | null;
 type InventoryModule = "existencias" | "consumos" | "alertas" | "movimientos" | "requisiciones";
 type InventoryPushResult = {
@@ -460,9 +460,13 @@ function MaterialSelect({
 function MaterialsTable({
   materials,
   emptyMessage = "Agrega materiales y define el mínimo que necesita cada área.",
+  canAddQuantity,
+  onAddQuantity,
 }: {
   materials: MaterialArea[];
   emptyMessage?: string;
+  canAddQuantity: boolean;
+  onAddQuantity: (material: MaterialArea) => void;
 }) {
   if (materials.length === 0) {
     return (
@@ -483,6 +487,7 @@ function MaterialsTable({
             <th className="px-3 py-3 font-semibold">Existencia</th>
             <th className="px-3 py-3 font-semibold">Mínimo</th>
             <th className="px-3 py-3 font-semibold">Estado</th>
+            {canAddQuantity ? <th className="px-3 py-3 font-semibold">Acciones</th> : null}
           </tr>
         </thead>
         <tbody>
@@ -507,6 +512,17 @@ function MaterialsTable({
                     {isLow ? "Por reabastecer" : "Disponible"}
                   </span>
                 </td>
+                {canAddQuantity ? (
+                  <td className="px-3 py-4">
+                    <button
+                      type="button"
+                      onClick={() => onAddQuantity(material)}
+                      className="whitespace-nowrap rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-50"
+                    >
+                      + Añadir Material 
+                    </button>
+                  </td>
+                ) : null}
               </tr>
             );
           })}
@@ -570,6 +586,16 @@ function MovementsList({ movements }: { movements: MovimientoMaterial[] }) {
 }
 
 function ConsumptionSummary({ records }: { records: RegistroConsumoMaterial[] }) {
+  const [selectedPerson, setSelectedPerson] = useState("all");
+  const people = useMemo(
+    () => [...new Set(records.map((record) => record.registrado_por?.trim() || "Persona no registrada"))]
+      .sort((first, second) => first.localeCompare(second, "es-MX")),
+    [records]
+  );
+  const filteredRecords = selectedPerson === "all"
+    ? records
+    : records.filter((record) => (record.registrado_por?.trim() || "Persona no registrada") === selectedPerson);
+
   const summaries = useMemo(() => {
     const byMaterial = new Map<
       string,
@@ -584,11 +610,14 @@ function ConsumptionSummary({ records }: { records: RegistroConsumoMaterial[] })
       }
     >();
 
-    for (const record of records) {
+    for (const record of filteredRecords) {
       const current = byMaterial.get(record.material_id);
       if (current) {
         current.cantidad += record.cantidad;
         current.registros += 1;
+        if (new Date(record.created_at) > new Date(current.ultimaActividad)) {
+          current.ultimaActividad = record.created_at;
+        }
       } else {
         byMaterial.set(record.material_id, {
           id: record.material_id,
@@ -605,7 +634,7 @@ function ConsumptionSummary({ records }: { records: RegistroConsumoMaterial[] })
     return [...byMaterial.values()].sort(
       (first, second) => second.cantidad - first.cantidad
     );
-  }, [records]);
+  }, [filteredRecords]);
 
   if (records.length === 0) {
     return (
@@ -616,28 +645,47 @@ function ConsumptionSummary({ records }: { records: RegistroConsumoMaterial[] })
   }
 
   return (
-    <div className="space-y-3">
-      {summaries.map((summary, index) => (
-        <article
-          key={summary.id}
-          className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${consumptionColors[index % consumptionColors.length]}`}
+    <div className="space-y-4">
+      <label className="block max-w-md space-y-2">
+        <span className="text-sm font-bold text-slate-600">Filtrar por persona</span>
+        <select
+          value={selectedPerson}
+          onChange={(event) => setSelectedPerson(event.target.value)}
+          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-800 outline-none focus:border-emerald-600 focus:ring-4 focus:ring-emerald-600/10"
         >
-          <div className="min-w-0">
-            <p className="font-bold">{summary.nombre}</p>
-            <p className="mt-1 text-sm opacity-80">{summary.area}</p>
-            <p className="mt-1 text-xs opacity-70">
-              {summary.registros} registro{summary.registros === 1 ? "" : "s"} · Último:{" "}
-              {new Date(summary.ultimaActividad).toLocaleString("es-MX")}
-            </p>
-          </div>
-          <div className="rounded-xl bg-white/80 px-4 py-2 text-right shadow-sm">
-            <p className="text-xs font-semibold uppercase tracking-wide opacity-70">Total consumido</p>
-            <p className="text-lg font-extrabold">
-              {formatQuantity(summary.cantidad)} {summary.unidad}
-            </p>
-          </div>
-        </article>
-      ))}
+          <option value="all">Todas las personas</option>
+          {people.map((person) => (
+            <option key={person} value={person}>{person}</option>
+          ))}
+        </select>
+      </label>
+      <div className="space-y-3">
+        {summaries.length === 0 ? (
+          <p className="rounded-2xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
+            No hay consumos registrados para esta persona.
+          </p>
+        ) : summaries.map((summary, index) => (
+          <article
+            key={summary.id}
+            className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${consumptionColors[index % consumptionColors.length]}`}
+          >
+            <div className="min-w-0">
+              <p className="font-bold">{summary.nombre}</p>
+              <p className="mt-1 text-sm opacity-80">{summary.area}</p>
+              <p className="mt-1 text-xs opacity-70">
+                {summary.registros} registro{summary.registros === 1 ? "" : "s"} · Último:{" "}
+                {new Date(summary.ultimaActividad).toLocaleString("es-MX")}
+              </p>
+            </div>
+            <div className="rounded-xl bg-white/80 px-4 py-2 text-right shadow-sm">
+              <p className="text-xs font-semibold uppercase tracking-wide opacity-70">Total consumido</p>
+              <p className="text-lg font-extrabold">
+                {formatQuantity(summary.cantidad)} {summary.unidad}
+              </p>
+            </div>
+          </article>
+        ))}
+      </div>
     </div>
   );
 }
@@ -855,6 +903,8 @@ export default function InventarioPage() {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [adminModule, setAdminModule] = useState<InventoryModule>("existencias");
   const [areaPages, setAreaPages] = useState<Record<string, number>>({});
+  const [entryMaterial, setEntryMaterial] = useState<MaterialArea | null>(null);
+  const [entryQuantity, setEntryQuantity] = useState("");
   const [materialForm, setMaterialForm] = useState({
     nombre: "",
     area: "",
@@ -1074,6 +1124,13 @@ export default function InventarioPage() {
     setDialog(nextDialog);
   }
 
+  function openQuantityEntry(material: MaterialArea) {
+    setEntryMaterial(material);
+    setEntryQuantity("");
+    setFeedback(null);
+    setDialog("entrada");
+  }
+
   async function handleCreateMaterial(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session) return;
@@ -1156,6 +1213,40 @@ export default function InventarioPage() {
       updateData();
     } catch (error: unknown) {
       setFeedback({ kind: "error", text: error instanceof Error ? error.message : "No se pudo registrar la compra." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddMaterialQuantity(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !entryMaterial) return;
+    const quantity = Number(entryQuantity);
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1_000_000_000) {
+      setFeedback({ kind: "error", text: "Ingresa una cantidad mayor que cero y menor o igual a mil millones." });
+      return;
+    }
+
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const result = await registerMaterialMovementAction({
+        material_id: entryMaterial.id,
+        tipo: "compra",
+        cantidad: quantity,
+        cantidad_solicitada: quantity,
+        detalle: "Entrada adicional de inventario",
+      });
+      setDialog(null);
+      setEntryMaterial(null);
+      setEntryQuantity("");
+      setFeedback({
+        kind: "success",
+        text: `Se agregaron ${formatQuantity(quantity)} ${entryMaterial.unidad} de ${entryMaterial.nombre}. Nueva existencia: ${formatQuantity(Number(result.movimiento.stock_actual))} ${entryMaterial.unidad}.${formatPushResult(result.notificaciones)}`,
+      });
+      updateData();
+    } catch (error: unknown) {
+      setFeedback({ kind: "error", text: error instanceof Error ? error.message : "No se pudo agregar la cantidad al inventario." });
     } finally {
       setBusy(false);
     }
@@ -1547,6 +1638,8 @@ export default function InventarioPage() {
                         <MaterialsTable
                           materials={areaMaterials}
                           emptyMessage={`Agrega materiales y asígnalos a ${area.name}.`}
+                          canAddQuantity={canManage}
+                          onAddQuantity={openQuantityEntry}
                         />
                       )}
                       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
@@ -1874,6 +1967,57 @@ export default function InventarioPage() {
             <div className="flex justify-end gap-3 pt-2">
               <button type="button" onClick={() => setDialog(null)} className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Cancelar</button>
               <button type="submit" disabled={busy} className={primaryButtonClass}>{busy ? "Guardando..." : "Guardar material"}</button>
+            </div>
+          </form>
+        </DialogShell>
+      ) : null}
+
+      {dialog === "entrada" && canManage && entryMaterial ? (
+        <DialogShell
+          title="Agregar cantidad"
+          description="La cantidad se sumará a la existencia actual y quedará registrada como una entrada."
+          onClose={() => {
+            setDialog(null);
+            setEntryMaterial(null);
+            setEntryQuantity("");
+          }}
+        >
+          <form onSubmit={handleAddMaterialQuantity} className="space-y-4">
+            <div className="rounded-xl bg-slate-50 p-4">
+              <p className="font-semibold text-slate-900">{entryMaterial.nombre}</p>
+              <p className="mt-1 text-sm text-slate-600">
+                {entryMaterial.area} · Existencia actual: {formatQuantity(entryMaterial.stock_actual)} {entryMaterial.unidad}
+              </p>
+            </div>
+            <label className="block text-sm font-medium text-slate-700">
+              Cantidad que llegó ({entryMaterial.unidad})
+              <input
+                required
+                type="number"
+                min="0.001"
+                max="1000000000"
+                step="0.001"
+                value={entryQuantity}
+                onChange={(event) => setEntryQuantity(event.target.value)}
+                className={fieldClass}
+                autoFocus
+              />
+            </label>
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDialog(null);
+                  setEntryMaterial(null);
+                  setEntryQuantity("");
+                }}
+                className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button type="submit" disabled={busy} className={primaryButtonClass}>
+                {busy ? "Agregando..." : "Agregar al inventario"}
+              </button>
             </div>
           </form>
         </DialogShell>

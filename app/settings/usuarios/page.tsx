@@ -10,11 +10,16 @@ import {
   getUsuariosAction,
   type Perfil,
 } from "@/components/actions/usuarios.actions";
+import {
+  getProfileModuleAccessAction,
+  saveProfileModuleAccessAction,
+} from "@/components/actions/module-access.actions";
+import { assignableModules, type ApplicationModuleKey } from "@/lib/moduleAccess";
 import { getEmployeeSession } from "@/lib/employeeSession";
 
 type Rol = Perfil["rol"];
 type CampoEditable = "nombre" | "rol" | "cargo" | "telefono" | "nivel_jerarquia";
-type Modal = "usuario" | "administrador" | null;
+type Modal = "usuario" | "administrador" | "permisos" | null;
 
 const inputClass =
   "mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-600/10 disabled:cursor-not-allowed disabled:bg-slate-100";
@@ -131,6 +136,12 @@ export default function UsuariosPage() {
   const [busquedaProduccion, setBusquedaProduccion] = useState("");
   const [enviandoInvitacion, setEnviandoInvitacion] = useState(false);
   const [creandoUsuario, setCreandoUsuario] = useState(false);
+  const [usuarioPermisos, setUsuarioPermisos] = useState<Perfil | null>(null);
+  const [modulosSeleccionados, setModulosSeleccionados] = useState<ApplicationModuleKey[]>([]);
+  const [permisosPersonalizados, setPermisosPersonalizados] = useState(false);
+  const [cargandoPermisos, setCargandoPermisos] = useState(false);
+  const [guardandoPermisos, setGuardandoPermisos] = useState(false);
+  const [errorPermisos, setErrorPermisos] = useState("");
 
   const [formInvitacion, setFormInvitacion] = useState({
     email: "",
@@ -175,6 +186,48 @@ export default function UsuariosPage() {
       setLoading(false);
     }
   };
+
+  async function openModuleAccess(user: Perfil) {
+    setUsuarioPermisos(user);
+    setModulosSeleccionados([]);
+    setPermisosPersonalizados(false);
+    setErrorPermisos("");
+    setModal("permisos");
+    setCargandoPermisos(true);
+    try {
+      const access = await getProfileModuleAccessAction(user.id);
+      setModulosSeleccionados(access.modules);
+      setPermisosPersonalizados(access.customized);
+    } catch (error: unknown) {
+      setErrorPermisos(error instanceof Error ? error.message : "No se pudieron cargar los módulos asignados.");
+    } finally {
+      setCargandoPermisos(false);
+    }
+  }
+
+  async function saveModuleAccess() {
+    if (!usuarioPermisos) return;
+    setGuardandoPermisos(true);
+    setErrorPermisos("");
+    try {
+      await saveProfileModuleAccessAction(usuarioPermisos.id, modulosSeleccionados);
+      setModal(null);
+      setUsuarioPermisos(null);
+      setFeedback({ kind: "success", text: `Módulos actualizados para ${usuarioPermisos.nombre || usuarioPermisos.numero_empleado || "el usuario"}.` });
+    } catch (error: unknown) {
+      setErrorPermisos(error instanceof Error ? error.message : "No se pudieron guardar los módulos asignados.");
+    } finally {
+      setGuardandoPermisos(false);
+    }
+  }
+
+  function toggleModuleAccess(module: ApplicationModuleKey) {
+    setModulosSeleccionados((current) =>
+      current.includes(module)
+        ? current.filter((key) => key !== module)
+        : [...current, module]
+    );
+  }
 
   useEffect(() => {
     if (unauthorized) return;
@@ -566,6 +619,7 @@ export default function UsuariosPage() {
                       <th className="px-4 py-3 font-semibold">Jerarquía</th>
                       <th className="px-4 py-3 font-semibold">Rol</th>
                       <th className="px-4 py-3 text-center font-semibold">Estado</th>
+                      <th className="px-4 py-3 text-center font-semibold">Módulos</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -661,6 +715,19 @@ export default function UsuariosPage() {
                             <span className="h-2 w-2 rounded-full bg-emerald-500" />
                             {guardandoUsuarioId === user.id ? "Guardando" : "Activo"}
                           </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          {user.nivel_jerarquia === 1 ? (
+                            <span className="text-xs font-semibold text-slate-500">Acceso completo</span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void openModuleAccess(user)}
+                              className="whitespace-nowrap rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-50"
+                            >
+                              Asignar módulos
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -766,6 +833,17 @@ export default function UsuariosPage() {
                     </div>
                     {guardandoUsuarioId === user.id && (
                       <p className="mt-3 text-xs font-medium text-emerald-800" role="status">Guardando cambios…</p>
+                    )}
+                    {user.nivel_jerarquia === 1 ? (
+                      <p className="mt-3 text-xs font-semibold text-slate-500">Acceso completo a todos los módulos</p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void openModuleAccess(user)}
+                        className="mt-3 min-h-10 rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-50"
+                      >
+                        Asignar módulos
+                      </button>
                     )}
                   </article>
                 ))}
@@ -1131,6 +1209,85 @@ export default function UsuariosPage() {
               </button>
             </div>
           </form>
+        </ModalShell>
+      )}
+
+      {modal === "permisos" && usuarioPermisos && (
+        <ModalShell
+          title="Módulos autorizados"
+          description={`Selecciona qué módulos puede ver ${usuarioPermisos.nombre || usuarioPermisos.numero_empleado || "este usuario"}.`}
+          onClose={() => {
+            if (!guardandoPermisos) {
+              setModal(null);
+              setUsuarioPermisos(null);
+            }
+          }}
+        >
+          <div className="space-y-4">
+            <p className="rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-3 text-xs leading-5 text-sky-900">
+              {permisosPersonalizados
+                ? "Esta persona tiene una asignación personalizada de módulos."
+                : "Se muestran los módulos que le corresponden actualmente por jerarquía. Al guardar, esta selección será personalizada."}
+              {" "}Esto controla qué módulos puede ver; las acciones de modificación siguen sujetas a las reglas actuales de jerarquía.
+            </p>
+
+            {errorPermisos ? (
+              <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-sm text-rose-800">
+                {errorPermisos}
+              </p>
+            ) : null}
+
+            {cargandoPermisos ? (
+              <p role="status" className="py-6 text-center text-sm text-slate-500">Cargando módulos...</p>
+            ) : (
+              <>
+                <div className="grid max-h-[50dvh] gap-2 overflow-y-auto sm:grid-cols-2">
+                  {assignableModules.map((module) => (
+                    <label
+                      key={module.key}
+                      className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-3 transition hover:border-emerald-200 hover:bg-emerald-50/40"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={modulosSeleccionados.includes(module.key)}
+                        onChange={() => toggleModuleAccess(module.key)}
+                        disabled={guardandoPermisos}
+                        className="mt-1 h-4 w-4 accent-emerald-800"
+                      />
+                      <span>
+                        <span className="block text-sm font-semibold text-slate-800">{module.label}</span>
+                        <span className="mt-0.5 block text-xs text-slate-500">{module.description}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                {modulosSeleccionados.length === 0 ? (
+                  <p className="text-xs font-medium text-amber-800">No podrá abrir ningún módulo de la lista.</p>
+                ) : null}
+                <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
+                  <button
+                    type="button"
+                    disabled={guardandoPermisos}
+                    onClick={() => {
+                      setModal(null);
+                      setUsuarioPermisos(null);
+                    }}
+                    className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={guardandoPermisos || cargandoPermisos || Boolean(errorPermisos)}
+                    onClick={() => void saveModuleAccess()}
+                    className={primaryButtonClass}
+                  >
+                    {guardandoPermisos ? "Guardando..." : "Guardar módulos"}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </ModalShell>
       )}
     </main>
